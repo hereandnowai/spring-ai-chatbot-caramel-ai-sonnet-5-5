@@ -75,3 +75,44 @@ describe('MessageBubble with thinking', () => {
     expect(container.querySelector('.thinking')).toBeNull();
   });
 });
+
+describe('MessageBubble with no thinking to show', () => {
+  const cases = [
+    { name: 'absent', thinking: undefined },
+    { name: 'empty', thinking: '' },
+    { name: 'blank', thinking: ' \n\t ' },
+  ];
+
+  /** A reply as `useChat` builds it: a thinking status only when thinking arrived. */
+  function reply(thinking: string | undefined, status: 'streaming' | 'complete', content: string) {
+    const thinkingStatus = status === 'streaming' ? 'streaming' : 'done';
+    return assistant({
+      status,
+      content,
+      ...(thinking === undefined ? {} : { thinking, thinkingStatus }),
+    });
+  }
+
+  describe.each(cases)('thinking $name', ({ thinking }) => {
+    it('shows no thinking bubble while the reply is streaming', () => {
+      const { container } = render(<MessageBubble message={reply(thinking, 'streaming', '')} />);
+
+      expect(container.querySelector('.thinking')).toBeNull();
+      expect(screen.queryByRole('button')).toBeNull();
+      // The waiting state is the answer bubble with its cursor, as without thinking.
+      expect(answerBubbles(container)).toHaveLength(1);
+      expect(answerBubbles(container)[0].querySelector('.bubble__cursor')).not.toBeNull();
+    });
+
+    it('shows no thinking bubble on a complete reply', () => {
+      const { container } = render(
+        <MessageBubble message={reply(thinking, 'complete', 'Hello.')} />,
+      );
+
+      expect(container.querySelector('.thinking')).toBeNull();
+      expect(screen.queryByRole('button')).toBeNull();
+      expect(answerBubbles(container)).toHaveLength(1);
+      expect(answerBubbles(container)[0]).toHaveTextContent('Hello.');
+    });
+  });
+});

@@ -370,22 +370,22 @@ in feature 001.
 **Independent Test**: Turn thinking off and run a multi-turn chat with a failure and a retry. Then
 turn it on and simulate a reply with no thinking. No thinking bubble appears in either case.
 
-- [ ] T050 [US2] Add thinking-off tests in backend/src/test/java/ai/caramel/support/chat/ChatServiceThinkingTest.java
+- [X] T050 [US2] Add thinking-off tests in backend/src/test/java/ai/caramel/support/chat/ChatServiceThinkingTest.java
   - Build a service with `TestSettings.withThinking(false, firstToken, deadline)`. `chatModel.getOptions()` must return `GoogleGenAiChatOptions.builder().model("gemma-4-26b-a4b-it").temperature(0.3).maxOutputTokens(2048).build()`.
   - Cases: thought parts give no `Thinking` events (only `Token`, `Done`); the captured prompt's options have `getIncludeThoughts()` `FALSE` and keep model, temperature, and token limit; a thought at once and the answer after 600 ms with a 300 ms first-token timeout does not time out; thought then `IOException` gives `Failed` as the **first** event (so HTTP 503 still applies, contract note under S7); after a success, a failed turn, and a retry, memory holds only questions and answers.
   - Also, with thinking on and the same mocked options, `getIncludeThoughts()` is not `FALSE`.
   - Expected: FAIL (`Thinking` events are emitted).
   - Verify: cd backend && mvn -q -B test -Dtest=ChatServiceThinkingTest
-- [ ] T051 [US2] Honour `support.reply.thinking.enabled` in backend/src/main/java/ai/caramel/support/chat/ChatService.java
+- [X] T051 [US2] Honour `support.reply.thinking.enabled` in backend/src/main/java/ai/caramel/support/chat/ChatService.java
   - When disabled, add `.options(GoogleGenAiChatOptions.builder().includeThoughts(false))` to the request. Add nothing when enabled.
   - Add `.filter(event -> enabled || !(event instanceof ChatEvent.Thinking))` **after** both deadlines and the answer accumulation, and **before** the commit/`Done` step. Filtering earlier would turn healthy replies into timeouts (research R-5).
   - Expected: PASS.
   - Verify: cd backend && mvn -q -B test -Dtest=ChatServiceThinkingTest
-- [ ] T052 [P] [US2] Add no-bubble tests in frontend/tests/components/MessageBubble.thinking.test.tsx
+- [X] T052 [P] [US2] Add no-bubble tests in frontend/tests/components/MessageBubble.thinking.test.tsx
   - For `thinking` absent, `''`, and `' \n\t '` (status `streaming` and `complete`): no thinking toggle. A blank-thinking message that is `streaming` with empty content shows the answer bubble with the waiting cursor, as today.
   - Expected: FAIL (a bubble appears for blank thinking).
   - Verify: cd frontend && npx vitest run tests/components/MessageBubble.thinking.test.tsx
-- [ ] T053 [US2] Hide blank thinking in frontend/src/components/MessageBubble.tsx
+- [X] T053 [US2] Hide blank thinking in frontend/src/components/MessageBubble.tsx
   - data-model.md: "Thinking bubble shown: `thinking` has a non-blank character". Use `thinking.trim() !== ''`.
   - Expected: PASS.
   - Verify: cd frontend && npx vitest run tests/components/MessageBubble.thinking.test.tsx

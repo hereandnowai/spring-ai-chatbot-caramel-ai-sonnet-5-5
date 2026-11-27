@@ -32,6 +32,7 @@ import org.springframework.ai.chat.model.ChatResponse;
 import org.springframework.ai.chat.model.Generation;
 import org.springframework.ai.chat.prompt.ChatOptions;
 import org.springframework.ai.chat.prompt.Prompt;
+import org.springframework.ai.google.genai.GoogleGenAiChatOptions;
 import org.springframework.boot.test.system.CapturedOutput;
 import org.springframework.boot.test.system.OutputCaptureExtension;
 import reactor.core.Disposable;
@@ -41,8 +42,9 @@ import reactor.test.StepVerifier;
 
 /**
  * Thinking and answer handling in {@link ChatService} (feature 003): routing of provider parts into
- * events, answer-only conversation memory, and no thinking in the logs. The client has no memory
- * advisor, because the service owns memory. Uses a stub model, so it needs no network and no key.
+ * events, answer-only conversation memory, the off switch, and no thinking in the logs. The client
+ * has no memory advisor, because the service owns memory. Uses a stub model, so it needs no network
+ * and no key.
  */
 @ExtendWith(OutputCaptureExtension.class)
 class ChatServiceThinkingTest {
@@ -227,6 +229,103 @@ class ChatServiceThinkingTest {
         assertNextTurnIsAccepted();
     }
 
+    // Thinking switched off (research R-5 and R-7)
+
+    @Test
+    void withThinkingOffThoughtPartsAreNotEmitted() {
+        service = thinkingOffService(Duration.ofSeconds(5), Duration.ofSeconds(10));
+        // The model thinks even when thoughts are not requested (research R-1).
+        modelReturns(
+                response(thought("t1"), answer("a1")),
+                response(thought("t2")),
+                response(answer("a2")));
+
+        StepVerifier.create(service.stream(CONVERSATION, "hi"))
+                .expectNext(new ChatEvent.Token("a1"))
+                .expectNext(new ChatEvent.Token("a2"))
+                .expectNext(new ChatEvent.Done())
+                .verifyComplete();
+    }
+
+    @Test
+    void withThinkingOffTheRequestAsksForNoThoughtsAndKeepsTheOtherOptions() {
+        service = thinkingOffService(Duration.ofSeconds(5), Duration.ofSeconds(10));
+        modelReturns(response(answer("a")));
+
+        service.stream(CONVERSATION, "hi").blockLast();
+
+        GoogleGenAiChatOptions sent = sentOptions();
+        assertThat(sent.getIncludeThoughts()).isEqualTo(Boolean.FALSE);
+        assertThat(sent.getModel()).isEqualTo("gemma-4-26b-a4b-it");
+        assertThat(sent.getTemperature()).isEqualTo(0.3);
+        assertThat(sent.getMaxOutputTokens()).isEqualTo(2048);
+    }
+
+    @Test
+    void withThinkingOnTheRequestDoesNotSwitchThoughtsOff() {
+        when(chatModel.getOptions()).thenReturn(googleOptions());
+        service = service(TestSettings.withThinking(true, Duration.ofSeconds(5), Duration.ofSeconds(10)));
+        modelReturns(response(answer("a")));
+
+        service.stream(CONVERSATION, "hi").blockLast();
+
+        assertThat(sentOptions().getIncludeThoughts()).isNotEqualTo(Boolean.FALSE);
+    }
+
+    @Test
+    void withThinkingOffDroppedThoughtsStillMeetTheFirstOutputTimeout() {
+        service = thinkingOffService(Duration.ofMillis(300), Duration.ofSeconds(3));
+        when(chatModel.stream(any(Prompt.class))).thenReturn(Flux.concat(
+                Flux.just(response(thought("t"))),
+                Flux.just(response(answer("a"))).delayElements(Duration.ofMillis(600))));
+
+        StepVerifier.create(service.stream(CONVERSATION, "hi"))
+                .expectNext(new ChatEvent.Token("a"))
+                .expectNext(new ChatEvent.Done())
+                .verifyComplete();
+    }
+
+    @Test
+    void withThinkingOffAFailureAfterOnlyThoughtsIsTheFirstEvent() {
+        service = thinkingOffService(Duration.ofSeconds(5), Duration.ofSeconds(10));
+        when(chatModel.stream(any(Prompt.class))).thenReturn(
+                Flux.concat(Flux.just(response(thought("t"))), Flux.error(new IOException("dropped"))));
+
+        // A provider failure as the first event is still answered with HTTP 503 (contract S7).
+        StepVerifier.create(service.stream(CONVERSATION, "hi"))
+                .assertNext(event -> {
+                    assertThat(event).isInstanceOf(ChatEvent.Failed.class);
+                    assertThat(((ChatEvent.Failed) event).failure().code())
+                            .isEqualTo(ChatErrorCode.PROVIDER_UNAVAILABLE);
+                })
+                .verifyComplete();
+    }
+
+    @Test
+    void withThinkingOffMemoryHoldsOnlyQuestionsAndAnswers() {
+        service = thinkingOffService(Duration.ofSeconds(5), Duration.ofSeconds(10));
+        when(chatModel.stream(any(Prompt.class))).thenReturn(
+                Flux.just(response(thought("plan one")), response(answer("a1"))),
+                Flux.concat(
+                        Flux.just(response(thought("plan two"))),
+                        Flux.error(new IOException("dropped"))),
+                Flux.just(response(thought("plan three")), response(answer("a2"))));
+
+        service.stream(CONVERSATION, "q1").blockLast();
+        assertThat(service.stream(CONVERSATION, "q2").blockLast())
+                .isInstanceOf(ChatEvent.Failed.class);
+        // The retry of the failed question.
+        service.stream(CONVERSATION, "q2").blockLast();
+
+        assertThat(memory.get(CONVERSATION))
+                .extracting(Message::getMessageType, Message::getText)
+                .containsExactly(
+                        tuple(MessageType.USER, "q1"),
+                        tuple(MessageType.ASSISTANT, "a1"),
+                        tuple(MessageType.USER, "q2"),
+                        tuple(MessageType.ASSISTANT, "a2"));
+    }
+
     // Privacy (spec SC-002, FR-020)
 
     @Test
@@ -284,6 +383,27 @@ class ChatServiceThinkingTest {
         ChatClient client = ChatClient.builder(chatModel).defaultSystem("system rules").build();
         return new ChatService(client, memory, new ChatErrorMapper(),
                 new ConversationRegistry(Clock.systemUTC()), settings, new NativeThoughtClassifier());
+    }
+
+    /** A service with thinking switched off, on a model that has provider-specific options. */
+    private ChatService thinkingOffService(Duration firstToken, Duration deadline) {
+        when(chatModel.getOptions()).thenReturn(googleOptions());
+        return service(TestSettings.withThinking(false, firstToken, deadline));
+    }
+
+    private static GoogleGenAiChatOptions googleOptions() {
+        return GoogleGenAiChatOptions.builder()
+                .model("gemma-4-26b-a4b-it")
+                .temperature(0.3)
+                .maxOutputTokens(2048)
+                .build();
+    }
+
+    /** The options of the one request sent to the model. */
+    private GoogleGenAiChatOptions sentOptions() {
+        ArgumentCaptor<Prompt> prompt = ArgumentCaptor.forClass(Prompt.class);
+        verify(chatModel).stream(prompt.capture());
+        return (GoogleGenAiChatOptions) prompt.getValue().getOptions();
     }
 
     private void modelReturns(ChatResponse... responses) {

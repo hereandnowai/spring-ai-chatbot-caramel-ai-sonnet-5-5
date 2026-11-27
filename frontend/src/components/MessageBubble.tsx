@@ -17,7 +17,12 @@ const LABELS: Record<ChatMessage['role'], string> = {
 export function MessageBubble({ message, onRetry }: Props) {
   const isStopped = message.status === 'failed' || message.status === 'interrupted';
   const { thinking, thinkingStatus } = message;
-  const showThinking = message.role === 'assistant' && !!thinking && thinkingStatus !== undefined;
+  // Blank thinking (only spaces or line breaks) gets no bubble.
+  const showThinking =
+    message.role === 'assistant' &&
+    thinking !== undefined &&
+    thinking.trim() !== '' &&
+    thinkingStatus !== undefined;
   // While only thinking has arrived, there is no empty answer bubble below it.
   const showAnswer = !(showThinking && message.content === '' && message.status === 'streaming');
 

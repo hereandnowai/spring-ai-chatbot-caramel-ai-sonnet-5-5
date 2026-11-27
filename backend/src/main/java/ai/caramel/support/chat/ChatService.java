@@ -10,6 +10,7 @@ import org.springframework.ai.chat.messages.AssistantMessage;
 import org.springframework.ai.chat.messages.Message;
 import org.springframework.ai.chat.messages.UserMessage;
 import org.springframework.ai.chat.model.ChatResponse;
+import org.springframework.ai.google.genai.GoogleGenAiChatOptions;
 import org.springframework.stereotype.Service;
 import reactor.core.Disposable;
 import reactor.core.publisher.Flux;
@@ -23,7 +24,8 @@ import reactor.core.scheduler.Schedulers;
  *
  * <p>The service owns conversation memory. It sends the stored history with each message and, only
  * after a turn succeeds, stores the question and the answer text. Thinking is passed on to the
- * caller and is never accumulated, stored, or logged (feature 003, research R-3 and R-10).
+ * caller, unless {@code support.reply.thinking.enabled} is false, and is never accumulated, stored,
+ * or logged (feature 003, research R-3, R-7 and R-10).
  */
 @Service
 public class ChatService {
@@ -92,10 +94,18 @@ public class ChatService {
         List<Message> history = List.copyOf(chatMemory.get(conversationId));
         ReplyPartClassifier.Session session = classifier.open();
         StringBuilder answer = new StringBuilder();
+        boolean thinkingEnabled = replyLimits.thinking().enabled();
 
-        return chatClient.prompt()
+        ChatClient.ChatClientRequestSpec request = chatClient.prompt()
                 .messages(history)
-                .user(message)
+                .user(message);
+        if (!thinkingEnabled) {
+            // Merged over the configured options. The model thinks anyway, so the filter below
+            // is what keeps thinking from the caller (research R-1 and R-7).
+            request.options(GoogleGenAiChatOptions.builder().includeThoughts(false));
+        }
+
+        return request
                 .stream()
                 .chatResponse()
                 // The provider SDK stream blocks the thread that subscribes to it, so move that
@@ -118,6 +128,9 @@ public class ChatService {
                         answer.append(token.text());
                     }
                 })
+                // Drops thinking when it is switched off. Keep this after both deadlines: filtered
+                // earlier, a healthy reply that is still thinking would time out (research R-5).
+                .filter(event -> thinkingEnabled || !(event instanceof ChatEvent.Thinking))
                 // Reached only if the stream completed normally.
                 .concatWith(Mono.fromSupplier(() -> {
                     conversations.commitTurn(conversationId, turn,
