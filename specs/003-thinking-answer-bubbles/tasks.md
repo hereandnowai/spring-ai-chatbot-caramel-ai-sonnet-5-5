@@ -45,22 +45,22 @@ Mark each task [X] immediately after its Verify command passes. Never mark a tas
 
 **Purpose**: Branch check, two frontend dependencies, and the configuration properties.
 
-- [ ] T001 Confirm the work happens on branch `main`, as recorded in specs/003-thinking-answer-bubbles/plan.md
+- [X] T001 Confirm the work happens on branch `main`, as recorded in specs/003-thinking-answer-bubbles/plan.md
   - This is a read-only check. Do not create or switch branches.
   - Expected: PASS, the output is exactly `main`.
   - Verify: git branch --show-current
-- [ ] T002 [P] Add the dependencies `react-markdown@^10.1.0` and `remark-gfm@^4.0.1` in frontend/package.json
+- [X] T002 [P] Add the dependencies `react-markdown@^10.1.0` and `remark-gfm@^4.0.1` in frontend/package.json
   - Run `cd frontend && npm install`, then `npm install react-markdown@^10.1.0 remark-gfm@^4.0.1`. This also updates `frontend/package-lock.json`.
   - Add nothing else. In particular do not add `rehype-raw` (research R-14).
   - Expected: PASS, both packages listed and all existing frontend tests pass.
   - Verify: cd frontend && npm ls react-markdown remark-gfm && npm test
-- [ ] T003 Write tests for the new thinking settings in backend/src/test/java/ai/caramel/support/config/ReplyThinkingPropertiesTest.java
+- [X] T003 Write tests for the new thinking settings in backend/src/test/java/ai/caramel/support/config/ReplyThinkingPropertiesTest.java
   - New class in package `ai.caramel.support.config`. Use `ApplicationContextRunner` with a nested `@Configuration(proxyBeanMethods = false) @EnableConfigurationProperties(SupportProperties.class)` class.
   - Test 1, no properties set: `reply().thinking().enabled()` is `true`; `reply().thinking().mode()` is `SupportProperties.Reply.Thinking.Mode.NATIVE`; `provider().timeout()` is 65 s; `reply().firstTokenTimeout()` is 30 s; `reply().deadline()` is 60 s.
   - Test 2: with `support.reply.thinking.enabled=false` and `support.reply.thinking.mode=tags`, the values are `false` and `Mode.TAGS`.
   - Expected: FAIL (compile error: `thinking()` does not exist).
   - Verify: cd backend && mvn -q -B test -Dtest=ReplyThinkingPropertiesTest
-- [ ] T004 Add `Reply.Thinking` and the 65 s provider default in backend/src/main/java/ai/caramel/support/config/SupportProperties.java
+- [X] T004 Add `Reply.Thinking` and the 65 s provider default in backend/src/main/java/ai/caramel/support/config/SupportProperties.java
   - `Reply` becomes `Reply(firstTokenTimeout, deadline, @Valid @DefaultValue Thinking thinking)`.
   - Nested `record Thinking(@DefaultValue("true") boolean enabled, @NotNull @DefaultValue("native") Mode mode)` with nested `public enum Mode { NATIVE, TAGS }`.
   - data-model.md constraints: `support.reply.thinking.enabled` is "boolean", default `true`; `support.reply.thinking.mode` is "`native` | `tags`", default `native`.
@@ -68,12 +68,12 @@ Mark each task [X] immediately after its Verify command passes. Never mark a tas
   - In the same task, update `backend/src/test/java/ai/caramel/support/TestSettings.java` or the tests will not compile: provider timeout `Duration.ofSeconds(65)`; add `public static SupportProperties withThinking(boolean enabled, Duration firstToken, Duration deadline)` using `Mode.NATIVE`; make `withReplyLimits(firstToken, deadline)` call `withThinking(true, firstToken, deadline)`.
   - Expected: PASS.
   - Verify: cd backend && mvn -q -B test -Dtest=ReplyThinkingPropertiesTest
-- [ ] T005 Write a test for the shipped property values in backend/src/test/java/ai/caramel/support/config/ApplicationPropertiesTest.java
+- [X] T005 Write a test for the shipped property values in backend/src/test/java/ai/caramel/support/config/ApplicationPropertiesTest.java
   - Load the file with `PropertiesLoaderUtils.loadProperties(new ClassPathResource("application.properties"))`. No Spring context.
   - Assert: `spring.ai.google.genai.chat.include-thoughts` = `true`; `spring.ai.google.genai.chat.max-output-tokens` = `2048`; `support.provider.timeout` = `65s`; `support.reply.first-token-timeout` = `30s`; `support.reply.deadline` = `60s`; `support.reply.thinking.enabled` = `true`; `support.reply.thinking.mode` is `native` or `tags`.
   - Expected: FAIL (assertion errors).
   - Verify: cd backend && mvn -q -B test -Dtest=ApplicationPropertiesTest
-- [ ] T006 Set the five properties in backend/src/main/resources/application.properties
+- [X] T006 Set the five properties in backend/src/main/resources/application.properties
   - Add `spring.ai.google.genai.chat.include-thoughts=true` next to the other model properties.
   - Change `spring.ai.google.genai.chat.max-output-tokens` from `1024` to `2048` (comment: thought tokens count against the limit, research R-6).
   - Change `support.provider.timeout` from `55s` to `65s` (comment: the reply deadline of 60 s must fire first, research R-5).

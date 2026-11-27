@@ -22,12 +22,28 @@ public record SupportProperties(
         @Valid @DefaultValue RateLimit rateLimit) {
 
     /** HTTP-level timeout applied to each call to the model provider (research R-4). */
-    public record Provider(@NotNull @DefaultValue("55s") Duration timeout) {}
+    public record Provider(@NotNull @DefaultValue("65s") Duration timeout) {}
 
-    /** Deadlines for one streamed reply (spec FR-015, research R-5). */
+    /** Deadlines for one streamed reply (spec FR-015, research R-5), and its thinking settings. */
     public record Reply(
             @NotNull @DefaultValue("30s") Duration firstTokenTimeout,
-            @NotNull @DefaultValue("60s") Duration deadline) {}
+            @NotNull @DefaultValue("60s") Duration deadline,
+            @Valid @DefaultValue Thinking thinking) {
+
+        /**
+         * Whether the model's thinking is shown, and where it is read from (feature 003, research
+         * R-7 and R-8).
+         */
+        public record Thinking(
+                @DefaultValue("true") boolean enabled,
+                @NotNull @DefaultValue("native") Mode mode) {
+
+            public enum Mode {
+                NATIVE,
+                TAGS
+            }
+        }
+    }
 
     /** Conversation memory bounds (research R-10, R-16). */
     public record Memory(
