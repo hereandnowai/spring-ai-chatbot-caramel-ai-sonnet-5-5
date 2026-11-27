@@ -326,6 +326,110 @@ class ChatServiceThinkingTest {
                         tuple(MessageType.ASSISTANT, "a2"));
     }
 
+    // Failed replies (research R-9, contract S5, spec FR-034)
+
+    @Test
+    void aReplyWithOnlyThoughtsFails() {
+        seedMemory();
+        when(chatModel.stream(any(Prompt.class))).thenReturn(
+                Flux.just(response(thought("t"))),
+                Flux.just(response(answer("a2"))));
+
+        StepVerifier.create(service.stream(CONVERSATION, "q1"))
+                .expectNext(new ChatEvent.Thinking("t"))
+                .assertNext(event -> assertFailed(event, ChatErrorCode.INTERNAL_ERROR))
+                .verifyComplete();
+
+        assertMemoryIsAsSeeded();
+        assertNextTurnIsAccepted();
+    }
+
+    @Test
+    void anEmptyCompletionFails() {
+        seedMemory();
+        when(chatModel.stream(any(Prompt.class))).thenReturn(
+                Flux.empty(),
+                Flux.just(response(answer("a2"))));
+
+        StepVerifier.create(service.stream(CONVERSATION, "q1"))
+                .assertNext(event -> assertFailed(event, ChatErrorCode.INTERNAL_ERROR))
+                .verifyComplete();
+
+        assertMemoryIsAsSeeded();
+        assertNextTurnIsAccepted();
+    }
+
+    @Test
+    void aWhitespaceOnlyAnswerFails() {
+        seedMemory();
+        when(chatModel.stream(any(Prompt.class))).thenReturn(
+                Flux.just(response(answer("  ")), response(answer("\n\t"))),
+                Flux.just(response(answer("a2"))));
+
+        // The chunks were already sent as they arrived; the turn still ends in an error, not Done.
+        StepVerifier.create(service.stream(CONVERSATION, "q1"))
+                .expectNext(new ChatEvent.Token("  "))
+                .expectNext(new ChatEvent.Token("\n\t"))
+                .assertNext(event -> assertFailed(event, ChatErrorCode.INTERNAL_ERROR))
+                .verifyComplete();
+
+        assertMemoryIsAsSeeded();
+        assertNextTurnIsAccepted();
+    }
+
+    @Test
+    void withThinkingOffAReplyWithOnlyThoughtsFails() {
+        service = thinkingOffService(Duration.ofSeconds(5), Duration.ofSeconds(10));
+        seedMemory();
+        when(chatModel.stream(any(Prompt.class))).thenReturn(
+                Flux.just(response(thought("t"))),
+                Flux.just(response(answer("a2"))));
+
+        StepVerifier.create(service.stream(CONVERSATION, "q1"))
+                .assertNext(event -> assertFailed(event, ChatErrorCode.INTERNAL_ERROR))
+                .verifyComplete();
+
+        assertMemoryIsAsSeeded();
+        assertNextTurnIsAccepted();
+    }
+
+    @Test
+    void aProviderFailureAfterThinkingEndsInThatError() {
+        seedMemory();
+        when(chatModel.stream(any(Prompt.class))).thenReturn(
+                Flux.concat(
+                        Flux.just(response(thought("t1")), response(thought("t2"))),
+                        Flux.error(new IOException("dropped"))),
+                Flux.just(response(answer("a2"))));
+
+        StepVerifier.create(service.stream(CONVERSATION, "q1"))
+                .expectNext(new ChatEvent.Thinking("t1"))
+                .expectNext(new ChatEvent.Thinking("t2"))
+                .assertNext(event -> assertFailed(event, ChatErrorCode.PROVIDER_UNAVAILABLE))
+                .verifyComplete();
+
+        assertMemoryIsAsSeeded();
+        assertNextTurnIsAccepted();
+    }
+
+    @Test
+    void aTimeoutDuringThinkingEndsInATimeout() {
+        service = service(TestSettings.withReplyLimits(Duration.ofSeconds(5), Duration.ofMillis(300)));
+        seedMemory();
+        when(chatModel.stream(any(Prompt.class))).thenReturn(
+                Flux.concat(Flux.just(response(thought("t"))), Flux.never()),
+                Flux.just(response(answer("a2"))));
+
+        StepVerifier.create(service.stream(CONVERSATION, "q1"))
+                .expectNext(new ChatEvent.Thinking("t"))
+                .assertNext(event -> assertFailed(event, ChatErrorCode.TIMEOUT))
+                .expectComplete()
+                .verify(Duration.ofSeconds(5));
+
+        assertMemoryIsAsSeeded();
+        assertNextTurnIsAccepted();
+    }
+
     // Privacy (spec SC-002, FR-020)
 
     @Test
@@ -356,6 +460,11 @@ class ChatServiceThinkingTest {
                 .verify(Duration.ofSeconds(5));
 
         assertThat(output.getAll()).doesNotContain(canary);
+    }
+
+    private static void assertFailed(ChatEvent event, ChatErrorCode code) {
+        assertThat(event).isInstanceOf(ChatEvent.Failed.class);
+        assertThat(((ChatEvent.Failed) event).failure().code()).isEqualTo(code);
     }
 
     private void seedMemory() {

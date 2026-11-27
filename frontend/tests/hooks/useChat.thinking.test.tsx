@@ -1,12 +1,12 @@
 import { act, renderHook } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi, type MockInstance } from 'vitest';
-import { streamChat } from '../../src/api/chatClient';
+import { clearConversation, streamChat } from '../../src/api/chatClient';
 import { useChat } from '../../src/hooks/useChat';
 import type { ChatEvent } from '../../src/types/chat';
 
 vi.mock('../../src/api/chatClient', async (importOriginal) => {
   const actual = await importOriginal<typeof import('../../src/api/chatClient')>();
-  return { ...actual, streamChat: vi.fn() };
+  return { ...actual, streamChat: vi.fn(), clearConversation: vi.fn() };
 });
 
 /** The time the hook sees. Tests move it to check when thinking started and ended. */
@@ -17,10 +17,12 @@ let clock: MockInstance<typeof Date.now>;
 function startReply() {
   let onEvent!: (event: ChatEvent) => void;
   let close!: () => void;
+  let drop!: (reason: unknown) => void;
   vi.mocked(streamChat).mockImplementation((request) => {
     onEvent = request.onEvent;
-    return new Promise<void>((resolve) => {
+    return new Promise<void>((resolve, reject) => {
       close = resolve;
+      drop = reject;
     });
   });
 
@@ -37,6 +39,14 @@ function startReply() {
       act(() => onEvent(event));
     },
     finish: () => act(async () => close()),
+    finishAt(time: number) {
+      now = time;
+      return act(async () => close());
+    },
+    rejectAt(time: number, reason: unknown) {
+      now = time;
+      return act(async () => drop(reason));
+    },
   };
 }
 
@@ -152,5 +162,169 @@ describe('useChat thinking', () => {
       status: 'complete',
     });
     await stream.finish();
+  });
+});
+
+describe('useChat thinking when a reply fails', () => {
+  beforeEach(() => {
+    vi.mocked(streamChat).mockReset();
+    now = 500;
+    clock = vi.spyOn(Date, 'now').mockImplementation(() => now);
+  });
+
+  afterEach(() => {
+    clock.mockRestore();
+  });
+
+  const timeout: ChatEvent = {
+    type: 'error',
+    code: 'TIMEOUT',
+    message: 'The reply took too long. Please try again.',
+  };
+
+  it('marks thinking stopped when an error arrives during it', async () => {
+    const stream = startReply();
+
+    stream.emitAt(1_000, { type: 'thinking', text: 'plan' });
+    stream.emitAt(5_000, timeout);
+
+    expect(stream.reply()).toMatchObject({
+      thinking: 'plan',
+      thinkingStatus: 'stopped',
+      thinkingStartedAt: 1_000,
+      thinkingEndedAt: 5_000,
+      status: 'failed',
+      error: { code: 'TIMEOUT' },
+    });
+    await stream.finish();
+  });
+
+  it('marks thinking stopped when an error follows the answer, keeping when it ended', async () => {
+    const stream = startReply();
+
+    stream.emitAt(1_000, { type: 'thinking', text: 'plan' });
+    stream.emitAt(3_000, { type: 'token', text: 'partial' });
+    stream.emitAt(8_000, timeout);
+
+    expect(stream.reply()).toMatchObject({
+      thinking: 'plan',
+      thinkingStatus: 'stopped',
+      thinkingStartedAt: 1_000,
+      thinkingEndedAt: 3_000,
+      content: 'partial',
+      status: 'interrupted',
+      error: { code: 'TIMEOUT' },
+    });
+    await stream.finish();
+  });
+
+  it('marks thinking stopped when the request fails', async () => {
+    const stream = startReply();
+
+    stream.emitAt(1_000, { type: 'thinking', text: 'plan' });
+    await stream.rejectAt(2_000, new TypeError('network down'));
+
+    expect(stream.reply()).toMatchObject({
+      thinking: 'plan',
+      thinkingStatus: 'stopped',
+      thinkingEndedAt: 2_000,
+      status: 'failed',
+      error: { code: 'PROVIDER_UNAVAILABLE' },
+    });
+  });
+
+  it('marks thinking stopped when the stream ends with no terminal event', async () => {
+    const stream = startReply();
+
+    stream.emitAt(1_000, { type: 'thinking', text: 'plan' });
+    await stream.finishAt(2_000);
+
+    expect(stream.reply()).toMatchObject({
+      thinking: 'plan',
+      thinkingStatus: 'stopped',
+      thinkingEndedAt: 2_000,
+      status: 'failed',
+      error: { code: 'INTERNAL_ERROR' },
+    });
+  });
+
+  it('starts a retried reply with no thinking and no answer', async () => {
+    const stream = startReply();
+    stream.emitAt(1_000, { type: 'thinking', text: 'plan' });
+    stream.emitAt(3_000, { type: 'token', text: 'partial' });
+    stream.emitAt(5_000, timeout);
+    await stream.finish();
+
+    // The same mock holds the new request open.
+    act(() => {
+      void stream.result.current.retry(stream.reply()!.id);
+    });
+
+    expect(streamChat).toHaveBeenCalledTimes(2);
+    expect(stream.result.current.messages).toHaveLength(2);
+    expect(stream.reply()).toMatchObject({ content: '', status: 'streaming' });
+    expect(stream.reply()?.thinking).toBeUndefined();
+    expect(stream.reply()?.thinkingStatus).toBeUndefined();
+    expect(stream.reply()?.thinkingStartedAt).toBeUndefined();
+    expect(stream.reply()?.thinkingEndedAt).toBeUndefined();
+    expect(stream.reply()?.error).toBeUndefined();
+    await stream.finish();
+  });
+});
+
+describe('useChat thinking and New chat', () => {
+  beforeEach(() => {
+    vi.mocked(streamChat).mockReset();
+    vi.mocked(clearConversation).mockReset();
+    vi.mocked(clearConversation).mockResolvedValue(undefined);
+  });
+
+  it('ignores events that still arrive from the conversation that was cleared', async () => {
+    const stream = startReply();
+    stream.emitAt(1_000, { type: 'thinking', text: 'plan' });
+
+    act(() => {
+      stream.result.current.reset();
+    });
+    stream.emitAt(2_000, { type: 'thinking', text: ' stale' });
+    stream.emitAt(3_000, { type: 'token', text: 'stale answer' });
+
+    expect(stream.result.current.messages).toEqual([]);
+    expect(stream.result.current.phase).toBe('idle');
+    await stream.finish();
+  });
+
+  it('keeps the new request in charge when the cleared one ends late', async () => {
+    let endFirst!: () => void;
+    vi.mocked(streamChat)
+      .mockImplementationOnce(
+        () =>
+          new Promise<void>((resolve) => {
+            endFirst = resolve;
+          }),
+      )
+      .mockImplementation(() => new Promise<void>(() => undefined));
+
+    const { result } = renderHook(() => useChat());
+    act(() => {
+      void result.current.send('a');
+    });
+    act(() => {
+      result.current.reset();
+    });
+    act(() => {
+      void result.current.send('b');
+    });
+    expect(streamChat).toHaveBeenCalledTimes(2);
+
+    await act(async () => endFirst());
+
+    // The second reply is still pending, so another send must be refused.
+    expect(result.current.phase).not.toBe('idle');
+    act(() => {
+      void result.current.send('c');
+    });
+    expect(streamChat).toHaveBeenCalledTimes(2);
+    expect(result.current.messages.map((m) => m.content)).toEqual(['b', '']);
   });
 });

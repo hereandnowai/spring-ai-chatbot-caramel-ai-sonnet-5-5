@@ -53,7 +53,7 @@ export function ThinkingBubble({ text, status, startedAt, endedAt }: Props) {
         aria-controls={regionId}
         onClick={() => setOpen((wasOpen) => !wasOpen)}
       >
-        {status === 'streaming' ? 'Thinking...' : thoughtFor(startedAt, endedAt)}
+        {label(status, startedAt, endedAt)}
       </button>
       {/* Always in the page, so aria-controls points at something while collapsed. */}
       <div
@@ -74,6 +74,17 @@ export function ThinkingBubble({ text, status, startedAt, endedAt }: Props) {
       </div>
     </div>
   );
+}
+
+function label(status: ThinkingStatus, startedAt?: number, endedAt?: number): string {
+  switch (status) {
+    case 'streaming':
+      return 'Thinking...';
+    case 'done':
+      return thoughtFor(startedAt, endedAt);
+    case 'stopped':
+      return 'Stopped';
+  }
 }
 
 /** Whole seconds, never less than 1. */

@@ -133,6 +133,11 @@ public class ChatService {
                 .filter(event -> thinkingEnabled || !(event instanceof ChatEvent.Thinking))
                 // Reached only if the stream completed normally.
                 .concatWith(Mono.fromSupplier(() -> {
+                    // A reply with no answer text is a failure, with thinking on or off, and is
+                    // never remembered (spec FR-034, research R-9).
+                    if (answer.toString().isBlank()) {
+                        throw new ChatFailureException(ChatErrorCode.INTERNAL_ERROR);
+                    }
                     conversations.commitTurn(conversationId, turn,
                             () -> remember(conversationId, message, answer.toString()));
                     return new ChatEvent.Done();

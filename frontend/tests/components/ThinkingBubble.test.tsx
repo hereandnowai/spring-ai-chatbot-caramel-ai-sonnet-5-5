@@ -146,6 +146,69 @@ describe('ThinkingBubble open state', () => {
   });
 });
 
+describe('ThinkingBubble when the reply stops', () => {
+  const stopped = <ThinkingBubble text="plan" status="stopped" startedAt={0} endedAt={2_000} />;
+  const done = <ThinkingBubble text="plan" status="done" startedAt={0} endedAt={2_000} />;
+  const streaming = <ThinkingBubble text="plan" status="streaming" startedAt={0} />;
+
+  it('says it stopped', () => {
+    render(stopped);
+
+    expect(toggle()).toHaveAccessibleName('Stopped');
+  });
+
+  it('stays open if it was open while the thinking streamed', () => {
+    const { rerender } = render(streaming);
+
+    rerender(stopped);
+
+    expect(toggle()).toHaveAccessibleName('Stopped');
+    expectOpen(true);
+  });
+
+  it('stays closed if the user had closed it', async () => {
+    const { rerender } = render(streaming);
+    await userEvent.click(toggle());
+
+    rerender(stopped);
+
+    expect(toggle()).toHaveAccessibleName('Stopped');
+    expectOpen(false);
+  });
+
+  it('stays closed when the answer had started before the failure', () => {
+    const { rerender } = render(done);
+
+    rerender(stopped);
+
+    expect(toggle()).toHaveAccessibleName('Stopped');
+    expectOpen(false);
+  });
+
+  it('stays open when the user had reopened it before the failure', async () => {
+    const { rerender } = render(done);
+    await userEvent.click(toggle());
+
+    rerender(stopped);
+
+    expect(toggle()).toHaveAccessibleName('Stopped');
+    expectOpen(true);
+  });
+
+  it('can still be opened and closed, with its text kept', async () => {
+    render(stopped);
+    expectOpen(false);
+
+    await userEvent.click(toggle());
+    expectOpen(true);
+    expect(region()).toHaveTextContent('plan');
+
+    await userEvent.click(toggle());
+    expectOpen(false);
+    expect(region()).toHaveTextContent('plan');
+  });
+});
+
 describe('ThinkingBubble scrolling', () => {
   /** jsdom has no layout, so give the region a 100px window onto 500px of text. */
   function fakeLayout(element: HTMLElement) {

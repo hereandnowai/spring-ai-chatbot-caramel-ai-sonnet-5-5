@@ -461,51 +461,51 @@ stale text.
 **Independent Test**: Fail one reply during thinking and one during answering, retry each, choose
 New chat while thinking, and confirm the rate-limit, busy, timeout, and provider errors.
 
-- [ ] T063 [US4] Add failure tests in backend/src/test/java/ai/caramel/support/chat/ChatServiceThinkingTest.java
+- [X] T063 [US4] Add failure tests in backend/src/test/java/ai/caramel/support/chat/ChatServiceThinkingTest.java
   - Thoughts only gives `Thinking`, `Failed(INTERNAL_ERROR)`; an empty completion (`Flux.empty()`) and a whitespace-only answer end in `Failed(INTERNAL_ERROR)`; no `Done`; memory unchanged (seeded); the next turn is accepted.
   - Failure after thinking and a timeout during thinking: `Thinking` then `Failed`, seeded memory unchanged.
   - Expected: FAIL (blank replies end with `Done`).
   - Verify: cd backend && mvn -q -B test -Dtest=ChatServiceThinkingTest
-- [ ] T064 [US4] Fail replies with a blank answer in backend/src/main/java/ai/caramel/support/chat/ChatService.java
+- [X] T064 [US4] Fail replies with a blank answer in backend/src/main/java/ai/caramel/support/chat/ChatService.java
   - In the commit supplier, before `commitTurn`: if `answer.toString().isBlank()` throw `new ChatFailureException(ChatErrorCode.INTERNAL_ERROR)` (contract rule S5, FR-034). Applies with thinking on or off.
   - Expected: PASS.
   - Verify: cd backend && mvn -q -B test -Dtest=ChatServiceThinkingTest
-- [ ] T065 [US4] Add stopped and retry tests in frontend/tests/hooks/useChat.thinking.test.tsx
+- [X] T065 [US4] Add stopped and retry tests in frontend/tests/hooks/useChat.thinking.test.tsx
   - `error` event during thinking: `thinkingStatus` `stopped`, end set, `status` `failed`, `error` set, thinking text kept.
   - `error` after answer text: `stopped` (even though it was `done`), end unchanged, `status` `interrupted`, content kept.
   - A rejected `streamChat` after thinking, and a resolve with no terminal event: `stopped`.
   - `retry`: while the new request is pending, `thinking`, `thinkingStatus`, `thinkingStartedAt`, `thinkingEndedAt` are undefined, `content` is empty, and there are still exactly two messages.
   - Expected: FAIL.
   - Verify: cd frontend && npx vitest run tests/hooks/useChat.thinking.test.tsx
-- [ ] T066 [US4] Mark thinking stopped and clear it on retry in frontend/src/hooks/useChat.ts
+- [X] T066 [US4] Mark thinking stopped and clear it on retry in frontend/src/hooks/useChat.ts
   - In `fail`: if `thinkingStatus` is set, set `stopped` and `thinkingEndedAt = m.thinkingEndedAt ?? now`. Reply `status` rule is unchanged (`failed` if no answer text, otherwise `interrupted`).
   - In `retry`'s patch: set all four thinking fields to `undefined`.
   - Expected: PASS.
   - Verify: cd frontend && npx vitest run tests/hooks/useChat.thinking.test.tsx tests/hooks/useChat.errors.test.tsx
-- [ ] T067 [US4] Add New chat race tests in frontend/tests/hooks/useChat.thinking.test.tsx
+- [X] T067 [US4] Add New chat race tests in frontend/tests/hooks/useChat.thinking.test.tsx
   - Mock `clearConversation` too. (a) Capture `onEvent`; during thinking call `reset()`; then call the old `onEvent` with `thinking` and `token`: messages stay empty and `phase` stays `idle`.
   - (b) First `streamChat` returns a promise you resolve by hand. `send('a')`, `reset()`, `send('b')` (second mock call pending). Assert two calls. Resolve the first; `phase` is not `idle`, and `send('c')` still gives only two calls.
   - Expected: FAIL.
   - Verify: cd frontend && npx vitest run tests/hooks/useChat.thinking.test.tsx
-- [ ] T068 [US4] Ignore aborted requests in frontend/src/hooks/useChat.ts
+- [X] T068 [US4] Ignore aborted requests in frontend/src/hooks/useChat.ts
   - `onEvent`: return at once if `controller.signal.aborted`. `finally`: clear `inFlight.current` and set `idle` only if `inFlight.current === controller`. `reset`: after `abort()` set `inFlight.current = null`.
   - Expected: PASS.
   - Verify: cd frontend && npx vitest run tests/hooks/useChat.thinking.test.tsx tests/hooks/useChat.reset.test.tsx
-- [ ] T069 [P] [US4] Add stopped-state tests in frontend/tests/components/ThinkingBubble.test.tsx
+- [X] T069 [P] [US4] Add stopped-state tests in frontend/tests/components/ThinkingBubble.test.tsx
   - `stopped` shows the button label `Stopped`. Open stays open on `streaming` → `stopped`; collapsed stays collapsed; `done` → `stopped` keeps the current state; the toggle still works and the text stays.
   - Expected: FAIL (label).
   - Verify: cd frontend && npx vitest run tests/components/ThinkingBubble.test.tsx
-- [ ] T070 [US4] Add failed-reply tests in frontend/tests/components/MessageBubble.thinking.test.tsx
+- [X] T070 [US4] Add failed-reply tests in frontend/tests/components/MessageBubble.thinking.test.tsx
   - `failed`, empty content, stopped thinking, error: `Stopped` toggle, and the alert with `Retry` inside `.bubble--assistant`; clicking Retry calls `onRetry` with the message id.
   - `interrupted` with content: partial answer kept, the article has `data-status="interrupted"` (the feature 001 incomplete marker), alert and Retry inside it, `Stopped` toggle.
   - A failure with no thinking shows no thinking toggle.
   - Expected: FAIL (no `Stopped` label).
   - Verify: cd frontend && npx vitest run tests/components/MessageBubble.thinking.test.tsx
-- [ ] T071 [US4] Add the `Stopped` label in frontend/src/components/ThinkingBubble.tsx
+- [X] T071 [US4] Add the `Stopped` label in frontend/src/components/ThinkingBubble.tsx
   - Contract: `streaming` → `Thinking...`; `done` → `Thought for ...`; `stopped` → `Stopped`. Open state does not change on `stopped`.
   - Expected: PASS.
   - Verify: cd frontend && npx vitest run tests/components/ThinkingBubble.test.tsx tests/components/MessageBubble.thinking.test.tsx
-- [ ] T072 [US4] Confirm feature 001 error, busy, rate-limit, and timeout behaviour is unchanged by running the existing suites in backend/src/test/java/ai/caramel/support/web
+- [X] T072 [US4] Confirm feature 001 error, busy, rate-limit, and timeout behaviour is unchanged by running the existing suites in backend/src/test/java/ai/caramel/support/web
   - No code change expected. If something fails, fix the feature code, never the assertion.
   - Expected: PASS.
   - Verify: cd backend && mvn -q -B test -Dtest='RateLimitFilterTest,ConversationBusyTest,ChatServiceFailureTest,ChatControllerStreamTest,GenAiClientTransportTest' && cd ../frontend && npx vitest run tests/components/ErrorBanner.test.tsx tests/hooks/useChat.errors.test.tsx tests/hooks/useChat.session.test.tsx

@@ -39,8 +39,9 @@ export function useChat() {
       let terminated = false;
 
       const fail = (failure: ChatFailure | undefined, aborted: boolean) => {
+        const now = Date.now();
         patch(assistantId, (m) => ({
-          ...m,
+          ...stopThinking(m, now),
           // A reply that already has text is interrupted; one with no text has failed.
           status: aborted || m.content !== '' ? 'interrupted' : 'failed',
           error: aborted ? undefined : failure,
@@ -53,6 +54,11 @@ export function useChat() {
           message: text,
           signal: controller.signal,
           onEvent: (event) => {
+            // New chat aborted this request. Anything still arriving belongs to the old
+            // conversation and must not touch the new one (spec FR-036).
+            if (controller.signal.aborted) {
+              return;
+            }
             // Read the clock here, not in a state updater, which React may run later or twice.
             const now = Date.now();
             if (event.type === 'thinking') {
@@ -77,8 +83,12 @@ export function useChat() {
       } catch (err) {
         fail(controller.signal.aborted ? undefined : failureFrom(err), controller.signal.aborted);
       } finally {
-        inFlight.current = null;
-        setPhase('idle');
+        // A request that New chat replaced may end after a newer one started. Only the request
+        // still in charge releases the handle.
+        if (inFlight.current === controller) {
+          inFlight.current = null;
+          setPhase('idle');
+        }
       }
     },
     [conversationId, patch],
@@ -104,8 +114,8 @@ export function useChat() {
 
   /**
    * Retries a failed or interrupted reply by resending the question above it. The question is not
-   * added again, and the reply starts empty. Because the server restores its memory after a
-   * failure, the retry does not duplicate the turn (research R-11).
+   * added again, and the reply starts empty, with no thinking. The server remembers only turns
+   * that succeed, so the retry does not duplicate the turn (feature 003, research R-3).
    */
   const retry = useCallback(
     async (assistantId: string) => {
@@ -120,7 +130,16 @@ export function useChat() {
         return;
       }
 
-      patch(assistantId, (m) => ({ ...m, content: '', status: 'streaming', error: undefined }));
+      patch(assistantId, (m) => ({
+        ...m,
+        content: '',
+        status: 'streaming',
+        error: undefined,
+        thinking: undefined,
+        thinkingStatus: undefined,
+        thinkingStartedAt: undefined,
+        thinkingEndedAt: undefined,
+      }));
       await runReply(question.content, assistantId);
     },
     [messages, patch, runReply],
@@ -133,6 +152,8 @@ export function useChat() {
    */
   const reset = useCallback(() => {
     inFlight.current?.abort();
+    // Free at once, so the new conversation can send before the old request has wound down.
+    inFlight.current = null;
     void clearConversation(conversationId).catch(() => undefined);
     setConversationId(crypto.randomUUID());
     setMessages([]);
@@ -159,6 +180,13 @@ function appendThinking(m: ChatMessage, text: string, now: number): ChatMessage 
 /** The answer has started, or the reply is complete: thinking that was still streaming is over. */
 function endThinking(m: ChatMessage, now: number): ChatMessage {
   return m.thinkingStatus === 'streaming' ? { ...m, thinkingStatus: 'done', thinkingEndedAt: now } : m;
+}
+
+/** The reply was cut off. Thinking that had already ended keeps its end time. */
+function stopThinking(m: ChatMessage, now: number): ChatMessage {
+  return m.thinkingStatus === undefined
+    ? m
+    : { ...m, thinkingStatus: 'stopped', thinkingEndedAt: m.thinkingEndedAt ?? now };
 }
 
 function failureFrom(err: unknown): ChatFailure {

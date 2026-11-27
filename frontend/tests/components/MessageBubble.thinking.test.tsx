@@ -1,5 +1,6 @@
-import { render, screen } from '@testing-library/react';
-import { describe, expect, it } from 'vitest';
+import { render, screen, within } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import { describe, expect, it, vi } from 'vitest';
 import { MessageBubble } from '../../src/components/MessageBubble';
 import type { ChatMessage } from '../../src/types/chat';
 
@@ -152,5 +153,69 @@ describe('MessageBubble text formatting', () => {
     expect(
       markdown!.compareDocumentPosition(cursor!) & Node.DOCUMENT_POSITION_FOLLOWING,
     ).toBeTruthy();
+  });
+});
+
+describe('MessageBubble for a reply that stopped', () => {
+  const error = { code: 'TIMEOUT' as const, message: 'The reply took too long. Please try again.' };
+  const stoppedThinking = {
+    thinking: 'plan',
+    thinkingStatus: 'stopped' as const,
+    thinkingStartedAt: 0,
+    thinkingEndedAt: 2_000,
+  };
+  const answerBubble = (container: HTMLElement) => {
+    expect(answerBubbles(container)).toHaveLength(1);
+    return answerBubbles(container)[0] as HTMLElement;
+  };
+
+  it('puts the error and Retry in the answer bubble when only thinking arrived', async () => {
+    const onRetry = vi.fn();
+    const { container } = render(
+      <MessageBubble
+        message={assistant({ status: 'failed', error, ...stoppedThinking })}
+        onRetry={onRetry}
+      />,
+    );
+
+    expect(screen.getByRole('button', { name: 'Stopped' })).toBeInTheDocument();
+    const alert = within(answerBubble(container)).getByRole('alert');
+    expect(alert).toHaveTextContent(error.message);
+    await userEvent.click(within(alert).getByRole('button', { name: 'Retry' }));
+    expect(onRetry).toHaveBeenCalledWith('reply-1');
+  });
+
+  it('keeps a partial answer, marked as incomplete, with the error and Retry', async () => {
+    const onRetry = vi.fn();
+    const { container } = render(
+      <MessageBubble
+        message={assistant({
+          status: 'interrupted',
+          content: 'Wait a moment',
+          error,
+          ...stoppedThinking,
+        })}
+        onRetry={onRetry}
+      />,
+    );
+
+    const answer = answerBubble(container);
+    expect(answer).toHaveAttribute('data-status', 'interrupted');
+    expect(answer).toHaveTextContent('Wait a moment');
+    const alert = within(answer).getByRole('alert');
+    await userEvent.click(within(alert).getByRole('button', { name: 'Retry' }));
+    expect(onRetry).toHaveBeenCalledWith('reply-1');
+    expect(screen.getByRole('button', { name: 'Stopped' })).toBeInTheDocument();
+  });
+
+  it('shows no thinking bubble for a failure with no thinking', () => {
+    const { container } = render(
+      <MessageBubble message={assistant({ status: 'failed', error })} onRetry={vi.fn()} />,
+    );
+
+    expect(container.querySelector('.thinking')).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Stopped' })).toBeNull();
+    expect(screen.getAllByRole('button')).toHaveLength(1);
+    expect(within(answerBubble(container)).getByRole('alert')).toHaveTextContent(error.message);
   });
 });
