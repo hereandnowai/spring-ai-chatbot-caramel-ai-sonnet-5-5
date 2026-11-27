@@ -64,6 +64,8 @@ body {
 }
 
 .bubble {
+  /* Lets wide tables and code scroll inside the bubble instead of stretching it. */
+  min-width: 0;
   max-width: 85%;
   padding: 12px 14px;
   border-radius: 12px;
@@ -99,6 +101,142 @@ body {
   margin: 8px 0 0;
   font-size: 0.85rem;
   color: var(--muted);
+}
+
+/* A formatted answer. The bubble keeps line breaks, but Markdown makes its own blocks. */
+.markdown {
+  white-space: normal;
+}
+
+.markdown p,
+.markdown ul,
+.markdown ol,
+.markdown blockquote,
+.markdown__table,
+.code-block {
+  margin: 0.6em 0;
+}
+
+.markdown h1,
+.markdown h2,
+.markdown h3,
+.markdown h4,
+.markdown h5,
+.markdown h6 {
+  margin: 0.9em 0 0.4em;
+  font-size: 1em;
+  line-height: 1.3;
+}
+
+.markdown h1 {
+  font-size: 1.25em;
+}
+
+.markdown h2 {
+  font-size: 1.125em;
+}
+
+.markdown ul,
+.markdown ol {
+  padding-left: 1.5em;
+}
+
+.markdown li + li {
+  margin-top: 0.2em;
+}
+
+.markdown li > ul,
+.markdown li > ol {
+  margin: 0.2em 0 0;
+}
+
+.markdown blockquote {
+  padding-left: 12px;
+  border-left: 3px solid var(--border);
+  color: var(--muted);
+}
+
+/* No extra space at the top and bottom of the bubble, however the first and last block nest. */
+.markdown > :first-child,
+.markdown li > :first-child,
+.markdown blockquote > :first-child {
+  margin-top: 0;
+}
+
+.markdown > :last-child,
+.markdown li > :last-child,
+.markdown blockquote > :last-child {
+  margin-bottom: 0;
+}
+
+/* The accent alone is faint on the answer's fill, so it is pulled towards the text colour. */
+.markdown a {
+  color: color-mix(in srgb, var(--accent) 80%, var(--text));
+}
+
+.markdown pre,
+.markdown code {
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-size: 0.875em;
+}
+
+.markdown pre code {
+  font-size: 1em;
+}
+
+.markdown :not(pre) > code {
+  padding: 0.1em 0.3em;
+  border: 1px solid var(--border);
+  border-radius: 4px;
+  background: var(--surface);
+}
+
+.markdown__table,
+.code-block pre {
+  max-width: 100%;
+  overflow-x: auto;
+}
+
+.markdown table {
+  border-collapse: collapse;
+  background: var(--surface);
+}
+
+.markdown th,
+.markdown td {
+  padding: 5px 10px;
+  border: 1px solid var(--border);
+  text-align: left;
+  vertical-align: top;
+}
+
+/* The button has its own row, so it never covers the code. */
+.code-block {
+  display: flex;
+  flex-direction: column;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--surface);
+}
+
+.code-block button {
+  align-self: flex-end;
+  margin: 6px 6px 0;
+  padding: 2px 10px;
+  border-color: var(--border);
+  background: transparent;
+  color: var(--text);
+  font-size: 0.75rem;
+}
+
+.code-block pre {
+  margin: 0;
+  padding: 6px 12px 10px;
+}
+
+/* The cursor follows the formatted answer on its own line, without its leading space. */
+.markdown + .bubble__cursor {
+  white-space: normal;
 }
 
 /* The model's thinking: quieter than the answer, outlined with dashes instead of filled. */
@@ -239,6 +377,8 @@ button:disabled {
 
   .bubble,
   .thinking {
+    /* Padding and border count towards the width, so a full-width bubble stays in the list. */
+    box-sizing: border-box;
     max-width: 100%;
   }
 }

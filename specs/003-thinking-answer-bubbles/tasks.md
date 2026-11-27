@@ -401,49 +401,49 @@ Checkpoint: cd backend && mvn -q -B test && cd ../frontend && npm test
 **Independent Test**: An answer with each kind of formatting, a link, and raw HTML shows formatted
 text; Copy gives the exact code; the link opens in a new tab; the HTML appears as text.
 
-- [ ] T054 [US3] Write formatting tests in frontend/tests/components/MarkdownContent.test.tsx
+- [X] T054 [US3] Write formatting tests in frontend/tests/components/MarkdownContent.test.tsx
   - Named export `MarkdownContent` with prop `text: string`.
   - Cases: paragraphs; headings; ordered and unordered lists; a GFM table inside `.markdown__table` with `tabindex="0"`; inline code; a fenced block as `pre code`; an unfinished fence stays readable and, after rerender with the closing fence, is a correct block; `~100 ms to ~200 ms` creates no `del` element.
   - Expected: FAIL (module not found).
   - Verify: cd frontend && npx vitest run tests/components/MarkdownContent.test.tsx
-- [ ] T055 [US3] Create basic Markdown rendering in frontend/src/components/MarkdownContent.tsx
+- [X] T055 [US3] Create basic Markdown rendering in frontend/src/components/MarkdownContent.tsx
   - Export a memoised component: a `div.markdown` wrapper (version 10 has no `className` prop) around `ReactMarkdown` with `remarkPlugins={[[remarkGfm, { singleTilde: false }]]}`.
   - Define the plugin list and `components` at module level. Custom `table`: `div.markdown__table` with `tabIndex={0}`, `role="region"`, `aria-label="Table"` around the table.
   - No `rehype-raw`, no `dangerouslySetInnerHTML`.
   - Expected: PASS.
   - Verify: cd frontend && npx vitest run tests/components/MarkdownContent.test.tsx
-- [ ] T056 [US3] Add safety tests in frontend/tests/components/MarkdownContent.test.tsx
+- [X] T056 [US3] Add safety tests in frontend/tests/components/MarkdownContent.test.tsx
   - `http:`, `https:`, `mailto:` links have `target="_blank"` and `rel="noopener noreferrer"`.
   - `javascript:alert(1)`, `data:text/html,x`, `/relative`, `#anchor`: no `a` element, link text visible.
   - `![diagram](https://example.com/a.png)`: no `img` element, text `diagram` visible.
   - `<img src=x onerror=alert(1)>` and `<script>alert(1)</script>`, each as a block and inline inside a sentence: the markup is visible as text and `container.querySelector('img, script')` is `null`.
   - Expected: FAIL (link and image cases; the raw HTML cases may already pass).
   - Verify: cd frontend && npx vitest run tests/components/MarkdownContent.test.tsx
-- [ ] T057 [US3] Add safe link and image renderers in frontend/src/components/MarkdownContent.tsx
+- [X] T057 [US3] Add safe link and image renderers in frontend/src/components/MarkdownContent.tsx
   - `a`: render an anchor only when `href` matches `/^(https?:|mailto:)/i`, with `target="_blank"` and `rel="noopener noreferrer"`; otherwise render the children only. `img`: render the `alt` text only. Do not spread the `node` prop.
   - Do not set `skipHtml`: raw HTML must stay visible.
   - Expected: PASS.
   - Verify: cd frontend && npx vitest run tests/components/MarkdownContent.test.tsx
-- [ ] T058 [US3] Add Copy button tests in frontend/tests/components/MarkdownContent.test.tsx
+- [X] T058 [US3] Add Copy button tests in frontend/tests/components/MarkdownContent.test.tsx
   - Mock with `Object.defineProperty(navigator, 'clipboard', { value: { writeText }, configurable: true })`. Use `vi.useFakeTimers()`, `fireEvent.click` inside `await act(async () => ..)`.
   - Every fenced block has a `button` named `Copy`; inline code has none. `writeText` receives exactly the code, with inner newlines and indentation and without the final newline. The label becomes `Copied` (element has `aria-live="polite"`), then `Copy` after 2000 ms. A rejected `writeText` and an undefined clipboard show `Copy failed` and the code is still in the DOM. `Copied` survives a rerender with more text appended after the block.
   - Expected: FAIL (no button).
   - Verify: cd frontend && npx vitest run tests/components/MarkdownContent.test.tsx
-- [ ] T059 [US3] Add the code block with Copy in frontend/src/components/MarkdownContent.tsx
+- [X] T059 [US3] Add the code block with Copy in frontend/src/components/MarkdownContent.tsx
   - Module-level `CodeBlock` used as the `pre` renderer. Get the code text from the `node` tree and remove exactly one trailing newline (`replace(/\n$/, '')`).
   - State `idle` → `copied` or `failed`, back to `idle` after 2000 ms (clear the timer in the effect cleanup). Wrap `await navigator.clipboard.writeText(code)` in `try/catch`.
   - Markup: `div.code-block` containing a `button type="button"` with `<span aria-live="polite">` label (`Copy`, `Copied`, `Copy failed`) and `<pre tabIndex={0}>`.
   - Expected: PASS.
   - Verify: cd frontend && npx vitest run tests/components/MarkdownContent.test.tsx
-- [ ] T060 [US3] Add rendering-by-role tests in frontend/tests/components/MessageBubble.thinking.test.tsx
+- [X] T060 [US3] Add rendering-by-role tests in frontend/tests/components/MessageBubble.thinking.test.tsx
   - An assistant message `**bold**` renders a `strong` element, with thinking and without. A user message `**bold** <b>x</b>` is shown exactly as typed with no `strong` or `b`. While `streaming`, `.bubble__cursor` comes after the `.markdown` element, not inside it.
   - Expected: FAIL (no `strong`).
   - Verify: cd frontend && npx vitest run tests/components/MessageBubble.thinking.test.tsx
-- [ ] T061 [US3] Render assistant answers with Markdown in frontend/src/components/MessageBubble.tsx
+- [X] T061 [US3] Render assistant answers with Markdown in frontend/src/components/MessageBubble.tsx
   - Assistant: `<div className="bubble__text"><MarkdownContent text={content}/>{cursor}</div>`. User: keep the `p.bubble__text` plain text. Keep the existing condition for when the text block is shown. Thinking stays plain text.
   - Expected: PASS.
   - Verify: cd frontend && npx vitest run tests/components/MessageBubble.thinking.test.tsx tests/components/MarkdownContent.test.tsx && npx tsc --noEmit
-- [ ] T062 [US3] Style Markdown content in frontend/src/styles.css
+- [X] T062 [US3] Style Markdown content in frontend/src/styles.css
   - `.markdown { white-space: normal; }` with compact margins for paragraphs, headings, and lists (no extra space at the top and bottom of the bubble).
   - `.bubble { min-width: 0; }`; `.markdown__table` and `.code-block pre`: `overflow-x: auto; max-width: 100%`; table cell borders with `var(--border)`; readable inline code and `.code-block button`.
   - Expected: PASS.

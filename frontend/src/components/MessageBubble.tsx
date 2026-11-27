@@ -1,5 +1,6 @@
 import type { ChatMessage } from '../types/chat';
 import { ErrorBanner } from './ErrorBanner';
+import { MarkdownContent } from './MarkdownContent';
 import { ThinkingBubble } from './ThinkingBubble';
 
 interface Props {
@@ -25,6 +26,9 @@ export function MessageBubble({ message, onRetry }: Props) {
     thinkingStatus !== undefined;
   // While only thinking has arrived, there is no empty answer bubble below it.
   const showAnswer = !(showThinking && message.content === '' && message.status === 'streaming');
+  const cursor = message.status === 'streaming' && (
+    <span className="bubble__cursor" aria-hidden="true"> ▍</span>
+  );
 
   return (
     <>
@@ -39,14 +43,19 @@ export function MessageBubble({ message, onRetry }: Props) {
       {showAnswer && (
         <article className={`bubble bubble--${message.role}`} data-status={message.status}>
           <header className="bubble__label">{LABELS[message.role]}</header>
-          {(message.content !== '' || message.status === 'streaming') && (
-            <p className="bubble__text">
-              {message.content}
-              {message.status === 'streaming' && (
-                <span className="bubble__cursor" aria-hidden="true"> ▍</span>
-              )}
-            </p>
-          )}
+          {(message.content !== '' || message.status === 'streaming') &&
+            // Only answers are formatted. A customer's message is shown exactly as typed.
+            (message.role === 'assistant' ? (
+              <div className="bubble__text">
+                <MarkdownContent text={message.content} />
+                {cursor}
+              </div>
+            ) : (
+              <p className="bubble__text">
+                {message.content}
+                {cursor}
+              </p>
+            ))}
           {message.status === 'interrupted' && !message.error && (
             <p className="bubble__note">This reply was interrupted.</p>
           )}

@@ -116,3 +116,41 @@ describe('MessageBubble with no thinking to show', () => {
     });
   });
 });
+
+describe('MessageBubble text formatting', () => {
+  it.each([
+    { name: 'without thinking', fields: {} },
+    { name: 'with thinking', fields: { thinking: 'plan', thinkingStatus: 'done' as const } },
+  ])('renders an assistant answer as Markdown $name', ({ fields }) => {
+    const { container } = render(
+      <MessageBubble message={assistant({ content: '**bold**', ...fields })} />,
+    );
+
+    expect(container.querySelector('.bubble--assistant strong')).toHaveTextContent('bold');
+  });
+
+  it('shows a customer message exactly as typed', () => {
+    const typed = '**bold** <b>x</b>';
+    const { container } = render(
+      <MessageBubble message={{ id: 'q', role: 'user', content: typed, status: 'complete' }} />,
+    );
+
+    expect(container.querySelector('.bubble--user p.bubble__text')?.textContent).toBe(typed);
+    expect(container.querySelector('strong, b')).toBeNull();
+  });
+
+  it('puts the streaming cursor after the formatted answer, not inside it', () => {
+    const { container } = render(
+      <MessageBubble message={assistant({ status: 'streaming', content: '- one' })} />,
+    );
+
+    const markdown = container.querySelector('.markdown');
+    const cursor = container.querySelector('.bubble__cursor');
+    expect(markdown).not.toBeNull();
+    expect(cursor).not.toBeNull();
+    expect(markdown!.contains(cursor)).toBe(false);
+    expect(
+      markdown!.compareDocumentPosition(cursor!) & Node.DOCUMENT_POSITION_FOLLOWING,
+    ).toBeTruthy();
+  });
+});
