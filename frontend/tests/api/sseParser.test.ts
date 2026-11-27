@@ -61,4 +61,39 @@ describe('SseParser', () => {
     const parser = new SseParser();
     expect(parser.push('event: token\ndata: not-json\n\n')).toEqual([]);
   });
+
+  it('decodes a thinking event', () => {
+    const parser = new SseParser();
+    expect(parser.push('event: thinking\ndata: "plan"\n\n')).toEqual([{ type: 'thinking', text: 'plan' }]);
+  });
+
+  it('reassembles a thinking event split across three chunks', () => {
+    const parser = new SseParser();
+    expect(parser.push('event: think')).toEqual([]);
+    expect(parser.push('ing\ndata: "pl')).toEqual([]);
+    expect(parser.push('an"\n\n')).toEqual([{ type: 'thinking', text: 'plan' }]);
+  });
+
+  it('decodes thinking containing a newline round trip', () => {
+    const parser = new SseParser();
+    const events = parser.push('event: thinking\ndata: "a\\nb"\n\n');
+    expect(events).toEqual([{ type: 'thinking', text: 'a\nb' }]);
+  });
+
+  it('ignores thinking data that is not a JSON string', () => {
+    const parser = new SseParser();
+    expect(parser.push('event: thinking\ndata: not-json\n\n')).toEqual([]);
+    expect(parser.push('event: thinking\ndata: {"x":1}\n\n')).toEqual([]);
+  });
+
+  it('keeps thinking and token events in order around an unknown event', () => {
+    const parser = new SseParser();
+    const events = parser.push(
+      'event: thinking\ndata: "plan"\n\nevent: future-thing\ndata: {"x":1}\n\nevent: token\ndata: "ok"\n\n',
+    );
+    expect(events).toEqual([
+      { type: 'thinking', text: 'plan' },
+      { type: 'token', text: 'ok' },
+    ]);
+  });
 });

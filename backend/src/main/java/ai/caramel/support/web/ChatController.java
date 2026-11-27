@@ -70,11 +70,15 @@ public class ChatController {
     }
 
     /**
-     * Token text is sent as a JSON string, so newlines in model output cannot break SSE framing
-     * (contracts/sse-events.md).
+     * Thinking and token text are sent as JSON strings, so newlines in model output cannot break
+     * SSE framing (contracts/sse-events.md).
      */
     private ServerSentEvent<String> toSse(ChatEvent event) {
         return switch (event) {
+            case ChatEvent.Thinking thinking -> ServerSentEvent.<String>builder(
+                            objectMapper.writeValueAsString(thinking.text()))
+                    .event("thinking")
+                    .build();
             case ChatEvent.Token token -> ServerSentEvent.<String>builder(
                             objectMapper.writeValueAsString(token.text()))
                     .event("token")

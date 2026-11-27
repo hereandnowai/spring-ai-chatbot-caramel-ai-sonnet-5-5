@@ -15,6 +15,12 @@ Each entry gives the decision, the rationale, the alternatives, and the evidence
   fallback is not used.
 - **Gate result**: `streamsThoughtPartsSeparatelyFromAnswerParts` passes. First run: 22 thought
   parts (2,115 characters) and 14 answer parts (1,487 characters), no 4xx.
+- **R-1 re-run (2026-11-28)**: Outcome A, `support.reply.thinking.mode=native` (unchanged). 26
+  thought parts (2,359 characters) and 14 answer parts (1,481 characters), `Tests run: 1,
+  Skipped: 0`, with `include-thoughts=true` and the shipped 2048-token limit, finish reason STOP.
+  The first two attempts failed with `503 high demand` and the test's own retry passed on the third.
+  First thought after 2.1 s, first answer after 14.3 s. A second run, made to complete the task's
+  Verify command, gave 25 thought parts and 14 answer parts. T018 to T022 are skipped.
 
 ### Measurements (Verified, live)
 

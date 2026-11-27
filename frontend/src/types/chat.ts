@@ -17,6 +17,7 @@ export interface ApiError {
 
 /** Events decoded from the SSE stream (contracts/sse-events.md). */
 export type ChatEvent =
+  | { type: 'thinking'; text: string }
   | { type: 'token'; text: string }
   | { type: 'done' }
   | { type: 'error'; code: ChatErrorCode; message: string };

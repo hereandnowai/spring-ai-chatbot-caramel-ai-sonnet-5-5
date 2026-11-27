@@ -59,7 +59,7 @@ export function useChat() {
             } else if (event.type === 'done') {
               terminated = true;
               patch(assistantId, (m) => ({ ...m, status: 'complete' }));
-            } else {
+            } else if (event.type === 'error') {
               terminated = true;
               fail({ code: event.code, message: event.message }, false);
             }

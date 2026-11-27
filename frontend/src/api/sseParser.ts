@@ -15,8 +15,8 @@ const KNOWN_CODES: ReadonlySet<string> = new Set<ChatErrorCode>([
  *
  * Feed it decoded text as it arrives. It returns the events that are complete so far. A partial
  * event stays buffered until its blank-line terminator arrives. Comment lines (starting with `:`),
- * unknown event names, and malformed token payloads are ignored, so keep-alives and future
- * additions are safe.
+ * unknown event names, and malformed token or thinking payloads are ignored, so keep-alives and
+ * future additions are safe.
  */
 export class SseParser {
   private buffer = '';
@@ -64,8 +64,9 @@ function parseEvent(raw: string): ChatEvent | null {
 
   const data = dataLines.join('\n');
   switch (name) {
+    case 'thinking':
     case 'token':
-      return decodeToken(data);
+      return decodeText(name, data);
     case 'done':
       return { type: 'done' };
     case 'error':
@@ -75,11 +76,11 @@ function parseEvent(raw: string): ChatEvent | null {
   }
 }
 
-/** Token data is a JSON string, so embedded newlines arrive escaped and safe. */
-function decodeToken(data: string): ChatEvent | null {
+/** Token and thinking data are JSON strings, so embedded newlines arrive escaped and safe. */
+function decodeText(type: 'thinking' | 'token', data: string): ChatEvent | null {
   try {
     const text: unknown = JSON.parse(data);
-    return typeof text === 'string' ? { type: 'token', text } : null;
+    return typeof text === 'string' ? { type, text } : null;
   } catch {
     return null;
   }

@@ -2,6 +2,8 @@ package ai.caramel.support.config;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
+import ai.caramel.support.chat.NativeThoughtClassifier;
+import ai.caramel.support.chat.ReplyPartClassifier;
 import java.time.Duration;
 import org.junit.jupiter.api.Test;
 import org.springframework.boot.context.properties.EnableConfigurationProperties;
@@ -13,6 +15,9 @@ class ReplyThinkingPropertiesTest {
 
     private final ApplicationContextRunner contextRunner =
             new ApplicationContextRunner().withUserConfiguration(PropertiesConfig.class);
+
+    private final ApplicationContextRunner classifierRunner = new ApplicationContextRunner()
+            .withUserConfiguration(PropertiesConfig.class, ReplyClassifierConfig.class);
 
     @Test
     void defaultsEnableNativeThinking() {
@@ -40,6 +45,27 @@ class ReplyThinkingPropertiesTest {
                     assertThat(properties.reply().thinking().enabled()).isFalse();
                     assertThat(properties.reply().thinking().mode())
                             .isEqualTo(SupportProperties.Reply.Thinking.Mode.TAGS);
+                });
+    }
+
+    @Test
+    void defaultModeProvidesTheNativeClassifier() {
+        classifierRunner.run(context -> {
+            assertThat(context).hasSingleBean(ReplyPartClassifier.class);
+            assertThat(context.getBean(ReplyPartClassifier.class))
+                    .isInstanceOf(NativeThoughtClassifier.class);
+        });
+    }
+
+    @Test
+    void tagsModeStopsStartupBecauseItIsNotImplemented() {
+        classifierRunner
+                .withPropertyValues("support.reply.thinking.mode=tags")
+                .run(context -> {
+                    assertThat(context).hasFailed();
+                    assertThat(context.getStartupFailure())
+                            .rootCause()
+                            .hasMessageContaining("not implemented");
                 });
     }
 

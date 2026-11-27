@@ -22,8 +22,8 @@ paths:
       responses:
         '200':
           description: >-
-            Streamed reply. Events are `token`, then either `done` or `error`.
-            See sse-events.md.
+            Streamed reply. Events are `thinking` (reasoning text) and `token` (answer text), in
+            any order, then either `done` or `error`. See sse-events.md.
           content:
             text/event-stream:
               schema:

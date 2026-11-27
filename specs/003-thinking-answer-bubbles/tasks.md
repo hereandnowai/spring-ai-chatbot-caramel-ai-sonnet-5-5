@@ -91,7 +91,7 @@ Checkpoint: cd backend && mvn -q -B test && cd ../frontend && npm test
 **Purpose**: Research spike first, then the contract documents (Constitution V: before feature
 code), the `thinking` event, the classifier, and the browser parser.
 
-- [ ] T007 Re-run the research spike R-1 (gate) and record the result in specs/003-thinking-answer-bubbles/research.md
+- [X] T007 Re-run the research spike R-1 (gate) and record the result in specs/003-thinking-answer-bubbles/research.md
   - Run `cd backend && mvn -B test -Dtest='ThinkingSmokeIT#streamsThoughtPartsSeparatelyFromAnswerParts'`. The test already exists. Its counts are in `backend/target/eval-report/thinking-spike.txt`.
   - **Outcome A, mode=native** (found during planning): the test passes. Thought parts and answer parts both arrive. Keep `support.reply.thinking.mode=native`.
   - **Outcome B, mode=tags**: the call succeeds but `thoughtParts=0`, or the provider rejects `include-thoughts` with a 4xx other than 429. Set `support.reply.thinking.mode=tags` in `backend/src/main/resources/application.properties`. If it was a 4xx rejection, also set `include-thoughts=false` and change that one assertion in `ApplicationPropertiesTest`.
@@ -100,7 +100,7 @@ code), the `thinking` event, the classifier, and the browser parser.
   - For outcome B the Maven part of Verify fails by design; the task passes when both `grep` commands succeed.
   - Expected: PASS (outcome A).
   - Verify: cd backend && mvn -B test -Dtest='ThinkingSmokeIT#streamsThoughtPartsSeparatelyFromAnswerParts' && grep -F "R-1 re-run" ../specs/003-thinking-answer-bubbles/research.md && grep -F "support.reply.thinking.mode=" src/main/resources/application.properties
-- [ ] T008 [P] Merge the `thinking` event delta in specs/001-tech-support-chat/contracts/sse-events.md
+- [X] T008 [P] Merge the `thinking` event delta in specs/001-tech-support-chat/contracts/sse-events.md
   - Source: `specs/003-thinking-answer-bubbles/contracts/sse-thinking-event.md`.
   - Grammar becomes `stream     = *( thinking / token ) ( done / error )` and adds `thinking   = "event: thinking\n" "data: " JSON-string "\n\n"`.
   - Add a `thinking` section under Events and both examples from the delta.
@@ -108,52 +108,52 @@ code), the `thinking` event, the classifier, and the browser parser.
   - Client rules: keep 1 to 5 and add delta rules C1 to C4.
   - Expected: PASS.
   - Verify: grep -F "( thinking / token )" specs/001-tech-support-chat/contracts/sse-events.md && grep -F "event: thinking" specs/001-tech-support-chat/contracts/sse-events.md
-- [ ] T009 [P] Update the Section 8 API description in 001-prd.md
+- [X] T009 [P] Update the Section 8 API description in 001-prd.md
   - In the `POST /api/chat` row, say the SSE stream has `thinking`, `token`, `done`, and `error` events.
   - Below the table add: thinking is streamed separately from the answer, is never remembered, and is controlled by `support.reply.thinking.enabled` (default `true`).
   - Edit `001-prd.md` only, not `prd.md`.
   - Expected: PASS.
   - Verify: grep -F "support.reply.thinking.enabled" 001-prd.md
-- [ ] T010 [P] Update the `200` response description of `POST /api/chat` in specs/001-tech-support-chat/contracts/chat-api.openapi.yaml
+- [X] T010 [P] Update the `200` response description of `POST /api/chat` in specs/001-tech-support-chat/contracts/chat-api.openapi.yaml
   - New text: "Streamed reply. Events are `thinking` (reasoning text) and `token` (answer text), in any order, then either `done` or `error`. See sse-events.md." No schema change.
   - Expected: PASS.
   - Verify: grep -F "thinking" specs/001-tech-support-chat/contracts/chat-api.openapi.yaml
-- [ ] T011 Add SSE framing tests for the `thinking` event in backend/src/test/java/ai/caramel/support/web/ChatControllerStreamTest.java
+- [X] T011 Add SSE framing tests for the `thinking` event in backend/src/test/java/ai/caramel/support/web/ChatControllerStreamTest.java
   - Keep every existing test unchanged.
   - New test: the stub returns `Thinking("plan\nmore")`, `Token("answer")`, `Done`. The body contains `event:thinking` and `"plan\\nmore"` (Java string literal), and `event:thinking` comes before `event:token`.
   - New test: the stub returns `Thinking("plan")` then `Failed(ChatFailure.of(ChatErrorCode.PROVIDER_UNAVAILABLE))`. The status is 200 (use the existing `streamBody` helper) and the body contains `event:error`.
   - Expected: FAIL (compile error: `ChatEvent.Thinking` does not exist).
   - Verify: cd backend && mvn -q -B test -Dtest=ChatControllerStreamTest
-- [ ] T012 Add `ChatEvent.Thinking` and encode it as SSE `thinking` in backend/src/main/java/ai/caramel/support/chat/ChatEvent.java
+- [X] T012 Add `ChatEvent.Thinking` and encode it as SSE `thinking` in backend/src/main/java/ai/caramel/support/chat/ChatEvent.java
   - Add `record Thinking(String text) implements ChatEvent {}`. data-model.md: "Non-empty. May be whitespace only, to keep line breaks. Never emitted when thinking is off." `Token`: "Non-empty answer text only." Update the class comment.
   - In the same task (the switch must stay exhaustive), add the case in `backend/src/main/java/ai/caramel/support/web/ChatController.java` `toSse`: event name `thinking`, data `objectMapper.writeValueAsString(thinking.text())`, exactly like `Token`.
   - Do not change `PRE_STREAM_FAILURES` or `switchOnFirst`.
   - Expected: PASS.
   - Verify: cd backend && mvn -q -B test -Dtest=ChatControllerStreamTest
-- [ ] T013 Write classifier tests in backend/src/test/java/ai/caramel/support/chat/NativeThoughtClassifierTest.java
+- [X] T013 Write classifier tests in backend/src/test/java/ai/caramel/support/chat/NativeThoughtClassifierTest.java
   - Thought generation: `new Generation(AssistantMessage.builder().content("t").properties(Map.of("isThought", true)).build())`. Answer generation: `new Generation(new AssistantMessage("a"))`.
   - data-model.md table: "Text null or empty → nothing"; "Metadata `isThought` is `Boolean.TRUE` → `Thinking(text)`"; "Anything else → `Token(text)`"; "`finish()` → nothing".
   - Also: `isThought=false` gives `Token`; whitespace-only thought `"\n"` is kept as `Thinking("\n")`.
   - Call `new NativeThoughtClassifier().open()` then `classify(..)` and `finish()`.
   - Expected: FAIL (compile error: class does not exist).
   - Verify: cd backend && mvn -q -B test -Dtest=NativeThoughtClassifierTest
-- [ ] T014 Create the classifier interface in backend/src/main/java/ai/caramel/support/chat/ReplyPartClassifier.java
+- [X] T014 Create the classifier interface in backend/src/main/java/ai/caramel/support/chat/ReplyPartClassifier.java
   - `public interface ReplyPartClassifier { Session open(); interface Session { List<ChatEvent> classify(Generation generation); List<ChatEvent> finish(); } }`
   - One session per reply. `finish()` returns events for held-back text at the end of a completed stream.
   - Expected: PASS (main code compiles; the T013 test still fails).
   - Verify: cd backend && mvn -q -B compile
-- [ ] T015 Implement the native classifier in backend/src/main/java/ai/caramel/support/chat/NativeThoughtClassifier.java
+- [X] T015 Implement the native classifier in backend/src/main/java/ai/caramel/support/chat/NativeThoughtClassifier.java
   - `public final class NativeThoughtClassifier implements ReplyPartClassifier`. No `@Component`.
   - Text is `generation.getOutput().getText()`. A thought is `Boolean.TRUE.equals(generation.getOutput().getMetadata().get("isThought"))`. Follow the table in T013. Never log or store text.
   - Expected: PASS.
   - Verify: cd backend && mvn -q -B test -Dtest=NativeThoughtClassifierTest
-- [ ] T016 Add classifier bean tests in backend/src/test/java/ai/caramel/support/config/ReplyThinkingPropertiesTest.java
+- [X] T016 Add classifier bean tests in backend/src/test/java/ai/caramel/support/config/ReplyThinkingPropertiesTest.java
   - Add `ReplyClassifierConfig.class` to a second `ApplicationContextRunner` (with the properties configuration from T003).
   - No properties: the context has a single `ReplyPartClassifier` bean, an instance of `NativeThoughtClassifier`.
   - `support.reply.thinking.mode=tags`: the context fails and the root cause message contains `not implemented`.
   - Expected: FAIL (compile error: `ReplyClassifierConfig` does not exist).
   - Verify: cd backend && mvn -q -B test -Dtest=ReplyThinkingPropertiesTest
-- [ ] T017 Create the classifier bean selected by mode in backend/src/main/java/ai/caramel/support/config/ReplyClassifierConfig.java
+- [X] T017 Create the classifier bean selected by mode in backend/src/main/java/ai/caramel/support/config/ReplyClassifierConfig.java
   - Package-private `@Configuration(proxyBeanMethods = false) class ReplyClassifierConfig` with `@Bean ReplyPartClassifier replyPartClassifier(SupportProperties props)`.
   - `NATIVE` returns `new NativeThoughtClassifier()`. `TAGS` throws `IllegalStateException("support.reply.thinking.mode=tags is not implemented. Use native.")`.
   - Expected: PASS.
@@ -162,42 +162,42 @@ code), the `thinking` event, the classifier, and the browser parser.
 **Tag-splitter tasks T018 to T022 (only if mode=tags).** If T007 chose or kept `native`, do not do
 them: leave each unchecked, append `SKIPPED (mode=native)` to its first line, and go to T023.
 
-- [ ] T018 (only if mode=tags) Write splitter tests in backend/src/test/java/ai/caramel/support/chat/ThinkingTagSplitterTest.java
+- [ ] T018 (only if mode=tags) Write splitter tests in backend/src/test/java/ai/caramel/support/chat/ThinkingTagSplitterTest.java SKIPPED (mode=native)
   - `<thinking>plan</thinking>answer` in one generation gives `Thinking("plan")`, `Token("answer")`.
   - The pieces `<think`, `ing>pla`, `n</thin`, `king>ans` give thinking text joining to `plan` and token text `ans`, with no tag characters in either.
   - Whitespace before the opening tag is dropped. Text with no opening tag at the start is all `Token`. After the first closing tag, a later `<thinking>` is answer text.
   - At `finish()`: an unclosed block releases held text as `Thinking`; a held partial opening tag such as `<thi` is released as `Token`. Empty events are never returned.
   - Expected: FAIL (compile error: class does not exist).
   - Verify: cd backend && mvn -q -B test -Dtest=ThinkingTagSplitterTest
-- [ ] T019 (only if mode=tags) Implement the stateful splitter in backend/src/main/java/ai/caramel/support/chat/ThinkingTagSplitter.java
+- [ ] T019 (only if mode=tags) Implement the stateful splitter in backend/src/main/java/ai/caramel/support/chat/ThinkingTagSplitter.java SKIPPED (mode=native)
   - `public final class ThinkingTagSplitter implements ReplyPartClassifier`; all state lives in the `Session`. Behaviour exactly as listed in T018. Never log or store text.
   - Expected: PASS.
   - Verify: cd backend && mvn -q -B test -Dtest=ThinkingTagSplitterTest
-- [ ] T020 (only if mode=tags) Return the splitter for `TAGS` in backend/src/main/java/ai/caramel/support/config/ReplyClassifierConfig.java
+- [ ] T020 (only if mode=tags) Return the splitter for `TAGS` in backend/src/main/java/ai/caramel/support/config/ReplyClassifierConfig.java SKIPPED (mode=native)
   - First change the T016 `tags` test to expect a `ThinkingTagSplitter` bean and see it fail, then return `new ThinkingTagSplitter()`.
   - Expected: PASS.
   - Verify: cd backend && mvn -q -B test -Dtest=ReplyThinkingPropertiesTest
-- [ ] T021 (only if mode=tags) Write prompt tests in backend/src/test/java/ai/caramel/support/config/ThinkingTagsPromptTest.java
+- [ ] T021 (only if mode=tags) Write prompt tests in backend/src/test/java/ai/caramel/support/config/ThinkingTagsPromptTest.java SKIPPED (mode=native)
   - `@SpringBootTest` with a placeholder API key, `support.reply.thinking.mode=tags`, and `@MockitoBean ChatModel` (set up as in `ConversationIsolationTest`). Call `ChatService.stream(..).blockLast()`, capture the `Prompt`, assert the system message contains `<thinking>`.
   - Add a second file `ThinkingTagsOffPromptTest.java` in the same folder, also with `support.reply.thinking.enabled=false`, asserting the system message does not contain `<thinking>`.
   - Expected: FAIL (`ThinkingTagsPromptTest` finds no `<thinking>`).
   - Verify: cd backend && mvn -q -B test -Dtest='ThinkingTagsPromptTest,ThinkingTagsOffPromptTest'
-- [ ] T022 (only if mode=tags) Append the tag instruction only when needed in backend/src/main/java/ai/caramel/support/config/ChatClientConfig.java
+- [ ] T022 (only if mode=tags) Append the tag instruction only when needed in backend/src/main/java/ai/caramel/support/config/ChatClientConfig.java SKIPPED (mode=native)
   - New file `backend/src/main/resources/prompts/thinking-tags.st`, with no curly braces: "Before your answer, write your reasoning between <thinking> and </thinking>. Write the answer after the closing tag. All the rules above also apply to your reasoning."
   - Do not edit `support-system.st`. Append the new text to the default system text only when mode is `TAGS` and thinking is enabled.
   - The guardrail check for this prompt change is T075 (Constitution workflow gate).
   - Expected: PASS.
   - Verify: cd backend && mvn -q -B test -Dtest='ThinkingTagsPromptTest,ThinkingTagsOffPromptTest'
-- [ ] T023 [P] Add parser tests for `thinking` in frontend/tests/api/sseParser.test.ts
+- [X] T023 [P] Add parser tests for `thinking` in frontend/tests/api/sseParser.test.ts
   - Keep existing tests. Add: `event: thinking` with `data: "plan"` decodes to `{ type: 'thinking', text: 'plan' }`; split across three chunks; a newline round trip (`"a\nb"`); data `not-json` and data `{"x":1}` are ignored; an unknown event between a thinking and a token event is ignored and both others are returned in order.
   - Expected: FAIL (thinking events are dropped).
   - Verify: cd frontend && npx vitest run tests/api/sseParser.test.ts
-- [ ] T024 [P] Write a test that a thinking event is not a failure in frontend/tests/hooks/useChat.thinking.test.tsx
+- [X] T024 [P] Write a test that a thinking event is not a failure in frontend/tests/hooks/useChat.thinking.test.tsx
   - New file. Mock `streamChat` exactly as `tests/hooks/useChat.stream.test.tsx` does. The mock emits `thinking` "plan", `token` "ok", `done`.
   - Assert on the assistant message: `content` is `ok`, `status` is `complete`, `error` is `undefined`.
   - Expected: FAIL (`error` is set).
   - Verify: cd frontend && npx vitest run tests/hooks/useChat.thinking.test.tsx
-- [ ] T025 Add the `thinking` event type and decode it in frontend/src/api/sseParser.ts
+- [X] T025 Add the `thinking` event type and decode it in frontend/src/api/sseParser.ts
   - `frontend/src/types/chat.ts`: add `| { type: 'thinking'; text: string }` to `ChatEvent`.
   - `sseParser.ts`: turn `decodeToken` into a shared decoder for `token` and `thinking`; non-string or invalid JSON returns `null` (contract rule C4).
   - `frontend/src/hooks/useChat.ts`: change the last `else` in `onEvent` to `else if (event.type === 'error')`, so thinking is ignored for now (handled in T042).

@@ -114,6 +114,29 @@ class ChatControllerStreamTest {
     }
 
     @Test
+    void thinkingIsSentAsItsOwnEventAsAJsonStringBeforeTheAnswer() throws Exception {
+        when(chatService.stream(any(), any())).thenReturn(Flux.just(
+                new ChatEvent.Thinking("plan\nmore"), new ChatEvent.Token("answer"), new ChatEvent.Done()));
+
+        String body = streamBody(validRequest("hi"));
+
+        assertThat(body).contains("event:thinking").contains("\"plan\\nmore\"");
+        assertThat(body.indexOf("event:thinking")).isLessThan(body.indexOf("event:token"));
+    }
+
+    @Test
+    void providerFailureAfterThinkingIsAnInStreamErrorEvent() throws Exception {
+        when(chatService.stream(any(), any())).thenReturn(Flux.just(
+                new ChatEvent.Thinking("plan"),
+                new ChatEvent.Failed(ChatFailure.of(ChatErrorCode.PROVIDER_UNAVAILABLE))));
+
+        // streamBody asserts HTTP 200: bytes were already sent, so no 503 is possible.
+        String body = streamBody(validRequest("hi"));
+
+        assertThat(body).contains("event:error").contains("\"PROVIDER_UNAVAILABLE\"");
+    }
+
+    @Test
     void rejectsMalformedConversationIdWith400() throws Exception {
         mvc.perform(post("/api/chat")
                         .contentType(MediaType.APPLICATION_JSON)
