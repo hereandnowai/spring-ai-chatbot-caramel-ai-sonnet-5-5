@@ -101,6 +101,56 @@ body {
   color: var(--muted);
 }
 
+/* The model's thinking: quieter than the answer, outlined with dashes instead of filled. */
+.thinking {
+  align-self: flex-start;
+  max-width: 85%;
+  border: 1px dashed var(--border);
+  border-radius: 12px;
+  color: var(--muted);
+  font-size: 0.875rem;
+}
+
+/* Sits closer to its own answer than to the next turn. */
+.thinking + .bubble--assistant {
+  margin-top: -6px;
+}
+
+.thinking__toggle {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  border: 0;
+  border-radius: inherit;
+  background: transparent;
+  color: var(--muted);
+  text-align: left;
+}
+
+/* Open/closed chevron, drawn with borders so it adds nothing to the button's accessible name. */
+.thinking__toggle::before {
+  content: '';
+  width: 0.4em;
+  height: 0.4em;
+  border: solid currentColor;
+  border-width: 0 1.5px 1.5px 0;
+  transform: rotate(-45deg);
+}
+
+.thinking__toggle[aria-expanded='true']::before {
+  transform: rotate(45deg);
+}
+
+/* No `display` here: it would override the `hidden` attribute that collapses the region. */
+.thinking__region {
+  max-height: 18em;
+  overflow: auto;
+  padding: 0 14px 12px;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
 .error-banner {
   margin-top: 8px;
   padding: 8px 10px;
@@ -187,7 +237,8 @@ button:disabled {
     padding: 0 10px;
   }
 
-  .bubble {
+  .bubble,
+  .thinking {
     max-width: 100%;
   }
 }

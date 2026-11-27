@@ -11,10 +11,10 @@ import java.util.List;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.ai.chat.client.ChatClient;
-import org.springframework.ai.chat.client.advisor.MessageChatMemoryAdvisor;
 import org.springframework.ai.chat.memory.ChatMemory;
 import org.springframework.ai.chat.memory.MessageWindowChatMemory;
 import org.springframework.ai.chat.messages.AssistantMessage;
+import org.springframework.ai.chat.messages.Message;
 import org.springframework.ai.chat.model.ChatModel;
 import org.springframework.ai.chat.model.ChatResponse;
 import org.springframework.ai.chat.model.Generation;
@@ -33,6 +33,7 @@ class ChatServiceStreamTest {
     private static final String CONVERSATION = "11111111-1111-4111-8111-111111111111";
 
     private ChatModel chatModel;
+    private ChatMemory memory;
     private ChatService service;
 
     @BeforeEach
@@ -40,12 +41,11 @@ class ChatServiceStreamTest {
         chatModel = mock(ChatModel.class);
         // ChatClient reads the model's options; a bare mock returns null for them.
         when(chatModel.getOptions()).thenReturn(ChatOptions.builder().build());
-        ChatMemory memory = MessageWindowChatMemory.builder().maxMessages(40).build();
-        ChatClient client = ChatClient.builder(chatModel)
-                .defaultAdvisors(MessageChatMemoryAdvisor.builder(memory).build())
-                .build();
+        memory = MessageWindowChatMemory.builder().maxMessages(40).build();
+        ChatClient client = ChatClient.builder(chatModel).build();
         service = new ChatService(client, memory, new ChatErrorMapper(),
-                new ConversationRegistry(Clock.systemUTC()), TestSettings.defaults());
+                new ConversationRegistry(Clock.systemUTC()), TestSettings.defaults(),
+                new NativeThoughtClassifier());
     }
 
     @Test
@@ -88,6 +88,17 @@ class ChatServiceStreamTest {
                     assertNoProviderText(failed);
                 })
                 .verifyComplete();
+    }
+
+    @Test
+    void successfulTurnStoresQuestionAndAnswer() {
+        when(chatModel.stream(any(Prompt.class))).thenReturn(Flux.just(chunk("Hel"), chunk("lo")));
+
+        service.stream(CONVERSATION, "hi").blockLast();
+
+        org.assertj.core.api.Assertions.assertThat(memory.get(CONVERSATION))
+                .extracting(Message::getText)
+                .containsExactly("hi", "Hello");
     }
 
     private static ChatResponse chunk(String text) {

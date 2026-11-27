@@ -58,6 +58,27 @@ public class ConversationRegistry {
         }
     }
 
+    /**
+     * Runs {@code write} atomically with respect to {@link #remove}, only if the conversation is
+     * still tracked and {@code turn} is its registered cancel handle. A write that happens first is
+     * cleared by New chat; one attempted after it does not run (feature 003, research R-3).
+     * {@code write} must not call back into this registry.
+     *
+     * @return whether {@code write} ran
+     */
+    public boolean commitTurn(String conversationId, Disposable turn, Runnable write) {
+        AtomicBoolean committed = new AtomicBoolean(false);
+        // computeIfPresent holds the entry's lock, so a concurrent remove waits for the write.
+        entries.computeIfPresent(conversationId, (id, entry) -> {
+            if (entry.turn == turn) {
+                write.run();
+                committed.set(true);
+            }
+            return entry;
+        });
+        return committed.get();
+    }
+
     /** Cancels any in-flight turn and forgets the conversation. */
     public void remove(String conversationId) {
         Entry entry = entries.remove(conversationId);

@@ -70,6 +70,11 @@ class ConversationIsolationTest {
                 .noneMatch(text -> text.contains("alpha-question") || text.contains("reply-from-a"));
         // The second conversation's own reply is recorded, so its memory is not empty.
         assertThat(chatMemory.get(second)).extracting(Message::getText).contains("reply-from-b");
+        // Each conversation holds exactly its own question and answer.
+        assertThat(chatMemory.get(first)).extracting(Message::getText)
+                .containsExactly("alpha-question", "reply-from-a");
+        assertThat(chatMemory.get(second)).extracting(Message::getText)
+                .containsExactly("beta-question", "reply-from-b");
     }
 
     private static ChatResponse chunk(String text) {

@@ -54,6 +54,7 @@ class MemoryWindowTest {
         List<String> texts = texts(conversation);
         assertThat(texts).contains("question 1");
         assertThat(texts).hasSizeLessThanOrEqualTo(40);
+        assertThat(texts).hasSize(24).contains("ok");
     }
 
     @Test
@@ -67,6 +68,7 @@ class MemoryWindowTest {
         assertThat(texts).hasSizeLessThanOrEqualTo(40);
         assertThat(texts).doesNotContain("question 1");
         assertThat(texts).contains("question 25");
+        assertThat(texts).endsWith("question 25", "ok");
     }
 
     private List<String> texts(String conversation) {

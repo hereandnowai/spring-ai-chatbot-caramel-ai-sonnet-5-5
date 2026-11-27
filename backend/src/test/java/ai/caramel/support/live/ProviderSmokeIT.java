@@ -3,11 +3,14 @@ package ai.caramel.support.live;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import java.util.List;
+import java.util.Objects;
+import java.util.stream.Collectors;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.condition.EnabledIfEnvironmentVariable;
 import org.springframework.ai.chat.messages.SystemMessage;
 import org.springframework.ai.chat.messages.UserMessage;
 import org.springframework.ai.chat.model.ChatModel;
+import org.springframework.ai.chat.model.Generation;
 import org.springframework.ai.chat.prompt.Prompt;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
@@ -31,7 +34,13 @@ class ProviderSmokeIT {
                 new SystemMessage("You are a terse assistant. Answer with one word."),
                 new UserMessage("Reply with the single word: pong")));
 
-        String answer = chatModel.call(prompt).getResult().getOutput().getText();
+        // The model's thinking arrives as its own generations, before the answer, so
+        // getResult() would be a thought. Check the answer parts only.
+        String answer = chatModel.call(prompt).getResults().stream()
+                .map(Generation::getOutput)
+                .filter(output -> !Boolean.TRUE.equals(output.getMetadata().get("isThought")))
+                .map(output -> Objects.requireNonNullElse(output.getText(), ""))
+                .collect(Collectors.joining());
 
         assertThat(answer).isNotBlank();
         assertThat(answer.toLowerCase()).contains("pong");

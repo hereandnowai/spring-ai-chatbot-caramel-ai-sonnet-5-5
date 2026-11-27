@@ -30,6 +30,9 @@ export type MessageRole = 'user' | 'assistant';
  */
 export type MessageStatus = 'complete' | 'streaming' | 'interrupted' | 'failed';
 
+/** Where a reply's thinking stands: arriving, ended normally, or cut off (data-model.md). */
+export type ThinkingStatus = 'streaming' | 'done' | 'stopped';
+
 export interface ChatFailure {
   code: ChatErrorCode;
   message: string;
@@ -42,4 +45,12 @@ export interface ChatMessage {
   content: string;
   status: MessageStatus;
   error?: ChatFailure;
+  /** All thinking received for this reply, in order. Assistant replies only, like the rest below. */
+  thinking?: string;
+  /** Present whenever `thinking` is. */
+  thinkingStatus?: ThinkingStatus;
+  /** Epoch ms of the first thinking event. */
+  thinkingStartedAt?: number;
+  /** Epoch ms when thinking ended. */
+  thinkingEndedAt?: number;
 }

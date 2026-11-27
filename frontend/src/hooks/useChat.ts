@@ -53,12 +53,17 @@ export function useChat() {
           message: text,
           signal: controller.signal,
           onEvent: (event) => {
-            if (event.type === 'token') {
+            // Read the clock here, not in a state updater, which React may run later or twice.
+            const now = Date.now();
+            if (event.type === 'thinking') {
               setPhase('streaming');
-              patch(assistantId, (m) => ({ ...m, content: m.content + event.text }));
+              patch(assistantId, (m) => appendThinking(m, event.text, now));
+            } else if (event.type === 'token') {
+              setPhase('streaming');
+              patch(assistantId, (m) => ({ ...endThinking(m, now), content: m.content + event.text }));
             } else if (event.type === 'done') {
               terminated = true;
-              patch(assistantId, (m) => ({ ...m, status: 'complete' }));
+              patch(assistantId, (m) => ({ ...endThinking(m, now), status: 'complete' }));
             } else if (event.type === 'error') {
               terminated = true;
               fail({ code: event.code, message: event.message }, false);
@@ -135,6 +140,25 @@ export function useChat() {
   }, [conversationId]);
 
   return { conversationId, messages, phase, send, retry, reset };
+}
+
+/**
+ * Adds a chunk of thinking to a reply. The first chunk sets the status: still streaming if there
+ * is no answer yet, already done if it arrived after the answer started. Later chunks only append.
+ */
+function appendThinking(m: ChatMessage, text: string, now: number): ChatMessage {
+  const thinking = (m.thinking ?? '') + text;
+  if (m.thinkingStatus !== undefined) {
+    return { ...m, thinking };
+  }
+  return m.content === ''
+    ? { ...m, thinking, thinkingStatus: 'streaming', thinkingStartedAt: now }
+    : { ...m, thinking, thinkingStatus: 'done', thinkingStartedAt: now, thinkingEndedAt: now };
+}
+
+/** The answer has started, or the reply is complete: thinking that was still streaming is over. */
+function endThinking(m: ChatMessage, now: number): ChatMessage {
+  return m.thinkingStatus === 'streaming' ? { ...m, thinkingStatus: 'done', thinkingEndedAt: now } : m;
 }
 
 function failureFrom(err: unknown): ChatFailure {

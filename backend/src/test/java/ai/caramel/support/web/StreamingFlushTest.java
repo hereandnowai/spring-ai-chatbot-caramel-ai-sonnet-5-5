@@ -37,7 +37,10 @@ import reactor.core.publisher.Flux;
  */
 @SpringBootTest(
         webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT,
-        properties = "spring.ai.google.genai.api-key=test-key-not-real")
+        properties = {
+            "spring.ai.google.genai.api-key=test-key-not-real",
+            "support.reply.thinking.mode=native"
+        })
 class StreamingFlushTest {
 
     private static final String CONVERSATION = "11111111-1111-4111-8111-111111111111";
@@ -64,6 +67,23 @@ class StreamingFlushTest {
 
         assertThat(done - firstToken)
                 .as("gap between first token and done, in ms (buffered output would be ~0)")
+                .isGreaterThan(500);
+    }
+
+    /**
+     * The Google SDK stream is blocking: it produces each part on the thread that subscribed. If
+     * that were the request thread, nothing would reach the client until the whole reply was done
+     * (feature 003, research R-4).
+     */
+    @Test
+    void thinkingArrivesWhileABlockingModelIsStillGenerating() throws Exception {
+        when(chatModel.stream(any(Prompt.class))).thenReturn(blockingReply());
+
+        Map<String, Long> firstSeenAtMillis = readEventTimes();
+
+        assertThat(firstSeenAtMillis).containsKey("thinking");
+        assertThat(firstSeenAtMillis.get("done") - firstSeenAtMillis.get("thinking"))
+                .as("gap between first thinking and done, in ms (buffered output would be ~0)")
                 .isGreaterThan(500);
     }
 
@@ -99,7 +119,37 @@ class StreamingFlushTest {
         return seen;
     }
 
+    /** One thought, then three answer chunks, each after 400 ms spent on the subscribing thread. */
+    private static Flux<ChatResponse> blockingReply() {
+        return Flux.generate(() -> 0, (step, sink) -> {
+            pause(Duration.ofMillis(400));
+            if (step == 0) {
+                sink.next(thought("plan"));
+            } else if (step <= 3) {
+                sink.next(chunk("tok" + step));
+            } else {
+                sink.complete();
+            }
+            return step + 1;
+        });
+    }
+
     private static ChatResponse chunk(String text) {
         return new ChatResponse(List.of(new Generation(new AssistantMessage(text))));
+    }
+
+    private static ChatResponse thought(String text) {
+        return new ChatResponse(List.of(new Generation(AssistantMessage.builder()
+                .content(text)
+                .properties(Map.of("isThought", true))
+                .build())));
+    }
+
+    private static void pause(Duration duration) {
+        try {
+            Thread.sleep(duration);
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+        }
     }
 }
