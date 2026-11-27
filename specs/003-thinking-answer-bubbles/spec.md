@@ -25,6 +25,15 @@ No one was available to answer questions, so each point below was decided with t
 - Q: May the service keep thinking text anywhere, such as in logs? → A: No. Thinking is passed to the customer and then discarded.
 - Q: "All existing 001 tests still pass": may a test be edited if the internal design changes? → A: Only its setup or the internal mechanics it relies on. No 001 test may be removed or newly skipped, and no check of customer-visible or memory behaviour may be weakened.
 
+### Session 2026-11-28 (planning)
+
+Decided during planning, again with no one available to ask. Evidence is in [research.md](research.md).
+
+- Q: Is the in-progress label "Thinking" (User Story 1, FR-002) or "Thinking..." (planning direction)? → A: "Thinking...", which contains the required word.
+- Q: What if a reply finishes with no answer text and no thinking either? → A: It is a failed reply, handled as in FR-034, so an empty answer is never shown as complete or remembered.
+- Q: The configured model produces thinking even when it is not asked to. What do FR-024 and "as it did before thinking was introduced" require? → A: With thinking off, the service asks for none and discards whatever arrives. No reasoning is shown anywhere, including inside the answer, where the current build very likely shows it. The waiting state lasts until the answer starts.
+- Q: Very long replies are cut by the length limit with thinking on and off alike. Does this break FR-025 or SC-010? → A: No for FR-025, which compares on with off, and both have the same room. SC-010 applies to the evaluation test sets. A longer request may still be cut, and this is a known limit.
+
 ## User Scenarios & Testing *(mandatory)*
 
 ### User Story 1 - See the Thinking Separately From the Answer (Priority: P1)
