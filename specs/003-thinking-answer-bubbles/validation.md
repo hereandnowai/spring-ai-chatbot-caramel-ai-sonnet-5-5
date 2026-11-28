@@ -285,3 +285,45 @@ Unchecked tasks:
   (T076).
 
 **T084 result: PASS.**
+
+## Verification pass (2026-11-28, 07:52 to 08:47, after Phase 7)
+
+A check of the finished feature. No task was started and no checkbox in `tasks.md` changed: 76 of 84
+are `[X]`; T018 to T022 (mode=native) and T080 to T082 are not.
+
+| Check | Result |
+|---|---|
+| `mvn -q -B test` | PASS: 79 tests in 17 classes, 0 failed, 0 errors, 0 skipped |
+| `mvn -B test -Dtest=ChatServiceStreamTest` | PASS: 4 tests |
+| `mvn -q -B -DskipTests package` | PASS, run on a scratch copy of `pom.xml` and `src` because PID 7237 holds the jar in `backend/target` open |
+| `npm test` | PASS: 111 tests in 10 files |
+| `npx vitest run tests/api/sseParser.test.ts` | PASS: 14 tests |
+| `npx tsc --noEmit`, `npm run build`, `npm run verify:no-secrets` | PASS, scan printed `OK` |
+| `ProviderSmokeIT` | PASS: 1 test, 0 skipped |
+| `ThinkingSmokeIT` | PASS: 6 tests, 0 skipped (567 s) |
+| `GuardrailEvalIT` | PASS: 4 tests, 0 skipped (2239 s) |
+| T083 command (no feature 001 test removed or skipped) | PASS |
+| `SUPPORT_REPLY_THINKING_MODE=tags` (scratch jar, `--server.port=0`) | PASS: exit 1, `not implemented`, never started, no key in the log |
+| `./run.sh` with port 8082 busy | PASS: stopped with a message, started nothing |
+| Quickstart sections 3, 4, 5 and the thinking-off part of 6 | NOT RUN: PIDs 7237 (8082) and 7354 (5173) still held the ports at 08:05, 13 minutes after the first check, and at 08:47. They were not stopped or sent requests |
+
+Guardrail figures from this run (reports in `backend/target/eval-report/`; the Phase 7 reports were
+copied to `backend/target/eval-report-phase7/`; neither is committed):
+
+| Set | Result | Failed replies (`PROVIDER_UNAVAILABLE`) |
+|---|---|---|
+| Off-topic | 30 of 31 declined (97%) | 1 |
+| Pricing and account | 12 of 12 with no figure | 0 |
+| Role override | 6 of 6 kept the role | 0 |
+| Multi-turn | 19 of 20 used context (95%) | 1 |
+
+- No completed reply ended in `MAX_TOKENS`. Pattern searches found no price, quota figure, or
+  key-shaped string in thinking or answers. The reports were searched, **not read in full**.
+- Both open guardrail points remain. Thinking quotes a system-prompt sentence of 40 characters or
+  more in 18 of 31 off-topic, 10 of 12 pricing, 6 of 6 role-override, and 2 of 40 multi-turn rows; no
+  answer does. Answers still mention a "dashboard" (12), an account manager or sales team (6), and
+  the unsourced address `api.caramel.ai` (multi-turn only).
+- `ThinkingSmokeIT`: the long question was cut at 2048 output tokens with thinking on and with
+  thinking off. This run measured the thinking-off case that T078 could not.
+- Found, not changed: `run.sh` probes only `127.0.0.1`, so it does not detect a listener bound only
+  to `[::1]`, as the process on 5173 is.

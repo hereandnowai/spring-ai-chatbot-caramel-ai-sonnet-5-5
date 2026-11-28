@@ -12,7 +12,7 @@ Backend, run from `backend/`:
 
 - Build: `mvn -q -B -DskipTests package`
 - Run (port 8082): `mvn spring-boot:run`
-- All tests: `mvn -q -B test` (the live tests are skipped without a key)
+- All tests: `mvn -q -B test` (does not include the live `*IT` classes; run those by name, below, with `GOOGLE_API_KEY` exported in the shell, because they are skipped when it is only in `.env`)
 - One test class: `mvn -B test -Dtest=ChatServiceStreamTest`
 - Live provider smoke test (needs a key): `mvn -B test -Dtest=ProviderSmokeIT`
 - Live thinking smoke test (needs a key; counts and timings are written to `backend/target/eval-report/thinking-spike.txt`): `mvn -B test -Dtest=ThinkingSmokeIT`
