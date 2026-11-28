@@ -161,6 +161,9 @@ The target is unchanged. This is the known risk in research R-12.
   so an earlier Phase 7 attempt appears to have left them running. This session did not start them,
   so it did not stop them or send them requests.
 - No browser tool or screen reader was available to this session either.
+- **Second attempt (separate session)**: both ports were still held by PID 7237 and PID 7354 after
+  another 10-minute wait (2026-11-28, 07:38:23 to 07:48:34). That session did not start them either,
+  so it left them running. It had no browser tool or screen reader.
 
 The last column of each note names related automated tests (jsdom, no real browser). They do not
 replace the manual check.
@@ -184,7 +187,8 @@ replace the manual check.
 ## T081: failures and rate limit (quickstart section 5)
 
 Failures: SKIPPED (port busy). Port 8082 was still held by PID 7237 after the 10-minute wait
-described under T080, so nothing was started and no request was sent.
+described under T080, so nothing was started and no request was sent. The second wait (07:38:23 to
+07:48:34) ended the same way.
 
 | Live check | Result |
 |---|---|
@@ -208,7 +212,8 @@ Related automated tests (run under T084), which do not replace the live checks:
 ## T082: thinking off and the mode setting (quickstart section 6)
 
 Thinking off: SKIPPED (port busy). Port 8082 was still held by PID 7237 after the 10-minute wait
-described under T080, so the thinking-off run was not made.
+described under T080, so the thinking-off run was not made. The second wait (07:38:23 to 07:48:34)
+ended the same way. The mode check below was not repeated.
 
 | Check | Result |
 |---|---|
@@ -256,6 +261,10 @@ Run on 2026-11-28, 07:34:39 to 07:36:44, with the task's command chain (exit cod
 | `cd frontend && npm test` | PASS: 111 tests in 10 files, 0 failed, 0 skipped |
 | `npm run build` | PASS |
 | `npm run verify:no-secrets` | `verify-no-secrets: OK` |
+
+The same four commands were run again in the second session (about 07:40) with the same results: 79
+backend and 111 frontend tests passed, none failed or skipped, the build passed, and the scan printed
+`OK`.
 
 Unchecked tasks:
 
