@@ -1,3 +1,4 @@
+import { fetchWithCsrf } from '../auth/authClient';
 import type { ApiError, ChatErrorCode, ChatEvent } from '../types/chat';
 import { FALLBACK_MESSAGES } from './errorMessages';
 import { SseParser } from './sseParser';
@@ -33,7 +34,8 @@ export interface StreamChatArgs {
  * (spec FR-017).
  */
 export async function streamChat({ conversationId, message, signal, onEvent }: StreamChatArgs): Promise<void> {
-  const response = await fetch('/api/chat', {
+  // A refused CSRF token is retried inside this call, before any of the reply is read.
+  const response = await fetchWithCsrf('/api/chat', {
     method: 'POST',
     headers: {
       'Content-Type': 'application/json',
@@ -73,7 +75,7 @@ export async function streamChat({ conversationId, message, signal, onEvent }: S
 
 /** Removes the conversation's memory on the server (New chat, FR-013). Callers ignore failures. */
 export async function clearConversation(conversationId: string): Promise<void> {
-  await fetch(`/api/chat/${encodeURIComponent(conversationId)}`, { method: 'DELETE' });
+  await fetchWithCsrf(`/api/chat/${encodeURIComponent(conversationId)}`, { method: 'DELETE' });
 }
 
 async function readApiError(response: Response): Promise<ApiError> {

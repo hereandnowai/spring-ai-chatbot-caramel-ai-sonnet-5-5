@@ -66,7 +66,7 @@ public class GlobalExceptionHandler {
      * stops content negotiation from answering 406 to an error body that is not an event stream.
      */
     /** HTTP status for a failure that is reported before any stream has started. */
-    static HttpStatus statusFor(ChatErrorCode code) {
+    public static HttpStatus statusFor(ChatErrorCode code) {
         return switch (code) {
             case INVALID_REQUEST, WEAK_PASSWORD -> HttpStatus.BAD_REQUEST;
             case UNAUTHENTICATED, INVALID_CREDENTIALS -> HttpStatus.UNAUTHORIZED;

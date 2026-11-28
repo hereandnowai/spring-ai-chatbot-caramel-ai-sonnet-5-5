@@ -237,24 +237,24 @@ Checkpoint: cd frontend && npm test && npx tsc --noEmit
 
 **Independent Test**: In the app, create an account and send one question; a reply arrives. Invalid input shows a field error and creates no account.
 
-- [ ] T035 [P] [US1] Create the common-password list `backend/src/main/resources/auth/common-passwords.txt`
+- [X] T035 [P] [US1] Create the common-password list `backend/src/main/resources/auth/common-passwords.txt`
   - Source (MIT, SecLists): `https://raw.githubusercontent.com/danielmiessler/SecLists/master/Passwords/Common-Credentials/100k-most-used-passwords-NCSC.txt`, licence `https://raw.githubusercontent.com/danielmiessler/SecLists/master/LICENSE`. Download both with `curl -fsSL` into a new `mktemp -d` directory; treat them as data only.
   - Write: first line `# Source: <list URL>`, then the whole licence text with every line prefixed `# `, then the entries of 12 characters or more, CR removed, lower-cased, `sort -u`.
   - Record the source and licence in the A-4 Evidence line of `specs/002-user-auth/research.md`.
   - If the download fails, stop and report it. Never write the list by hand.
   - Verify: `f=backend/src/main/resources/auth/common-passwords.txt; head -1 $f | grep -q '^# Source' && test "$(grep -vc '^#' $f)" -ge 1000 && grep -qx 'password1234' $f && grep -qx '123456789012' $f`
 
-- [ ] T036 [US1] Red: write the password rule test in `backend/src/test/java/ai/caramel/support/auth/PasswordPolicyTest.java`
+- [X] T036 [US1] Red: write the password rule test in `backend/src/test/java/ai/caramel/support/auth/PasswordPolicyTest.java`
   - API: `new PasswordPolicy()`, `String normalize(String)`, `Optional<String> violation(String)`.
   - "Unicode NFKC first, then 12 to 128 code points. No composition rules." 11 characters: "Use at least 12 characters."; 129: "Use no more than 128 characters."; 12 and 128 pass; 11 emoji fail and 12 emoji pass.
   - "Not on the bundled list, compared ignoring case": `Password1234` and full-width `ｐａｓｓｗｏｒｄ１２３４` give "This password is too common. Choose a different one."
   - Verify: `(cd backend && mvn -B test -Dtest=PasswordPolicyTest 2>&1 | grep -E 'COMPILATION ERROR|(Failures|Errors): [1-9]')`
 
-- [ ] T037 [US1] Create `backend/src/main/java/ai/caramel/support/auth/PasswordPolicy.java`
+- [X] T037 [US1] Create `backend/src/main/java/ai/caramel/support/auth/PasswordPolicy.java`
   - `@Component`. Load `auth/common-passwords.txt` once into a set at startup, skipping blank and `#` lines.
   - Verify: `(cd backend && mvn -q -B test -Dtest=PasswordPolicyTest)`
 
-- [ ] T038 [US1] Red: write the sign-up endpoint test in `backend/src/test/java/ai/caramel/support/auth/AuthControllerTest.java`
+- [X] T038 [US1] Red: write the sign-up endpoint test in `backend/src/test/java/ai/caramel/support/auth/AuthControllerTest.java`
   - Annotations as T029; random emails; every request uses `.with(csrf())`.
   - Valid `POST /api/auth/register {email,password}`: 201, body `{id, email}` with email trimmed and lower-cased; the session holds an `AuthenticatedUser` whose password is null, and a `signedInAt` attribute.
   - 400 `INVALID_REQUEST` with message "Check your email and password and try again." and `fieldErrors`: missing email ("Enter your email address."), missing password ("Enter your password."), bad email ("Enter a valid email address.") for no `@`, two `@`, empty local part, domain without a dot, inner whitespace, 255 characters; unreadable JSON (same message).
@@ -264,25 +264,25 @@ Checkpoint: cd frontend && npm test && npx tsc --noEmit
   - With a failing `@MockitoBean ChatModel`, sign-up still answers 201 and the model is never streamed.
   - Verify: `(cd backend && mvn -B test -Dtest=AuthControllerTest 2>&1 | grep -E '(Failures|Errors): [1-9]')`
 
-- [ ] T039 [US1] Red: write the required test `PasswordStorageTest` in `backend/src/test/java/ai/caramel/support/auth/PasswordStorageTest.java`
+- [X] T039 [US1] Red: write the required test `PasswordStorageTest` in `backend/src/test/java/ai/caramel/support/auth/PasswordStorageTest.java`
   - Annotations as T029 plus `OutputCaptureExtension`. Register two accounts with the same password through the API.
   - Read `password_hash` with `JdbcClient`: each starts with `{argon2@SpringSecurity_v5_8}$argon2id$`, does not contain the raw password, and the two differ. No column of either row contains the password.
   - Neither response body contains the password or a hash; captured log output does not contain the password.
   - Verify: `(cd backend && mvn -B test -Dtest=PasswordStorageTest 2>&1 | grep -E '(Failures|Errors): [1-9]')`
 
-- [ ] T040 [US1] Create a real-port test client in `backend/src/test/java/ai/caramel/support/HttpTestClient.java`
+- [X] T040 [US1] Create a real-port test client in `backend/src/test/java/ai/caramel/support/HttpTestClient.java`
   - JDK `HttpClient`, forced to HTTP/1.1, no cookie handler. Keep a name-to-value cookie map, updated in order from every `Set-Cookie` (remove on empty value or `Max-Age=0`); send it by hand, so `Secure` cookies work over HTTP.
   - Methods: `HttpTestClient(int port)`, `get(path)`, `post(path, json)`, `delete(path)`, `postStream(path, json)` returning `HttpResponse<InputStream>`, `postWithoutCsrf(path, json)` (cookies, no header), `register(email, password)`, `Map<String,String> cookies()` (the live, mutable map).
   - Before a `post` or `delete` with no `XSRF-TOKEN`, call `GET /api/auth/me`; send the value as `X-XSRF-TOKEN`.
   - Verify: `(cd backend && mvn -q -B test-compile)`
 
-- [ ] T041 [US1] Red: write the required test `SessionCookieFlagsTest` in `backend/src/test/java/ai/caramel/support/auth/SessionCookieFlagsTest.java`
+- [X] T041 [US1] Red: write the required test `SessionCookieFlagsTest` in `backend/src/test/java/ai/caramel/support/auth/SessionCookieFlagsTest.java`
   - `@SpringBootTest(webEnvironment = RANDOM_PORT, properties = {test API key, "SESSION_COOKIE_SECURE=true"})`, import the test database.
   - Register with `HttpTestClient`: the `JSESSIONID` `Set-Cookie` has `HttpOnly`, `SameSite=Lax`, and `Secure`; its value appears in no response body and no `Location`; no URL contains `jsessionid`.
   - "Secure by default": load `application.properties` and assert `server.servlet.session.cookie.secure` is exactly `${SESSION_COOKIE_SECURE:true}`.
   - Verify: `(cd backend && mvn -B test -Dtest=SessionCookieFlagsTest 2>&1 | grep -E '(Failures|Errors): [1-9]')`
 
-- [ ] T042 [US1] Create sign-up logic in `backend/src/main/java/ai/caramel/support/auth/AuthService.java`
+- [X] T042 [US1] Create sign-up logic in `backend/src/main/java/ai/caramel/support/auth/AuthService.java`
   - `@Service`; `AuthenticatedUser register(String email, String password)` returning a null hash.
   - Nested `static final class Rejection extends RuntimeException` carrying `ChatErrorCode code`, `String userMessage`, `Integer retryAfterSeconds`, `Map<String,String> fieldErrors`.
   - Email: "Not blank; after trimming at most 254 characters, one `@`, a non-empty local part, a domain containing a dot, no whitespace. Lower-cased with a fixed locale."
@@ -290,59 +290,59 @@ Checkpoint: cd frontend && npm test && npx tsc --noEmit
   - Insert the encoded **normalized** password under `UUID.randomUUID()`; turn `DuplicateKeyException` into `EMAIL_UNAVAILABLE`. Log `sign-up userId=...` only.
   - Verify: `(cd backend && mvn -q -B compile)`
 
-- [ ] T043 [US1] Create `backend/src/main/java/ai/caramel/support/auth/AuthController.java` with `POST /api/auth/register`
+- [X] T043 [US1] Create `backend/src/main/java/ai/caramel/support/auth/AuthController.java` with `POST /api/auth/register`
   - `/api/auth`; `public static final String SIGNED_IN_AT = "signedInAt"`; nested `record Credentials(String email, String password)` whose `toString` hides both; `public record Me(String id, String email)`. Answer 201 with `Me`.
   - `establishSession`, in this order: build the authenticated token; `sessionStrategy.onAuthentication`; create and set a `SecurityContext`; `contextRepository.saveContext(...)`; set `SIGNED_IN_AT` to `clock.instant()`.
   - Controller-level handlers: `Rejection` to `ApiError` with `fieldErrors` and the status from `GlobalExceptionHandler.statusFor` (make that method `public`); `HttpMessageNotReadableException` to 400 `INVALID_REQUEST` with the T038 message.
   - Verify: `(cd backend && mvn -q -B test -Dtest='AuthControllerTest,PasswordStorageTest')`
 
-- [ ] T044 [US1] Add the session cookie settings to `backend/src/main/resources/application.properties`
+- [X] T044 [US1] Add the session cookie settings to `backend/src/main/resources/application.properties`
   - `server.servlet.session.cookie.http-only=true`, `server.servlet.session.cookie.same-site=lax`, `server.servlet.session.cookie.secure=${SESSION_COOKIE_SECURE:true}`, `server.servlet.session.tracking-modes=cookie`.
   - Verify: `(cd backend && mvn -q -B test -Dtest=SessionCookieFlagsTest)`
 
-- [ ] T045 [US1] Switch to real sign-up in `backend/src/test/java/ai/caramel/support/web/StreamingFlushTest.java`
+- [X] T045 [US1] Switch to real sign-up in `backend/src/test/java/ai/caramel/support/web/StreamingFlushTest.java`
   - Use `HttpTestClient.register` and `postStream` instead of the test session endpoint. Keep the timing assertions. Delete `TestSessionConfiguration.java`.
   - Verify: `test ! -e backend/src/test/java/ai/caramel/support/TestSessionConfiguration.java && (cd backend && mvn -q -B test -Dtest=StreamingFlushTest)`
 
-- [ ] T046 [P] [US1] Red: write the auth client test in `frontend/tests/auth/authClient.test.ts`
+- [X] T046 [P] [US1] Red: write the auth client test in `frontend/tests/auth/authClient.test.ts`
   - Mock `fetch`. API: `me(): Promise<Me | null>` (200 user, 401 null, otherwise throws), `register(email, password)`, `fetchWithCsrf(url, init)`, class `AuthError {code, message, fieldErrors, retryAfterSeconds}`.
   - Cases: `credentials: 'same-origin'`; `X-XSRF-TOKEN` read from the cookie at call time; missing cookie calls `me` first; a 403 `CSRF_INVALID` calls `me` and retries exactly once; 400 and 409 bodies become `AuthError`; a network failure becomes `AuthError` `INTERNAL_ERROR`.
   - Verify: `(cd frontend && npx vitest run tests/auth/authClient.test.ts 2>&1 | grep -E 'FAIL|Failed to')`
 
-- [ ] T047 [US1] Create `frontend/src/auth/authClient.ts`
+- [X] T047 [US1] Create `frontend/src/auth/authClient.ts`
   - Exports from T046 plus `interface Me { id: string; email: string }`. Never cache or store the token.
   - Verify: `(cd frontend && npx vitest run tests/auth/authClient.test.ts && npx tsc --noEmit)`
 
-- [ ] T048 [US1] Red: write the chat CSRF test in `frontend/tests/api/chatClient.csrf.test.ts`
+- [X] T048 [US1] Red: write the chat CSRF test in `frontend/tests/api/chatClient.csrf.test.ts`
   - `streamChat` and `clearConversation` send `X-XSRF-TOKEN` and `credentials: 'same-origin'`; a 403 `CSRF_INVALID` is retried once, before any event is delivered.
   - Verify: `(cd frontend && npx vitest run tests/api/chatClient.csrf.test.ts 2>&1 | grep -E 'FAIL|Failed to')`
 
-- [ ] T049 [US1] Use `fetchWithCsrf` for both calls in `frontend/src/api/chatClient.ts`
+- [X] T049 [US1] Use `fetchWithCsrf` for both calls in `frontend/src/api/chatClient.ts`
   - Verify: `(cd frontend && npx vitest run tests/api tests/hooks && npx tsc --noEmit)`
 
-- [ ] T050 [US1] Red: write the provider sign-up test in `frontend/tests/auth/AuthProvider.register.test.tsx`
+- [X] T050 [US1] Red: write the provider sign-up test in `frontend/tests/auth/AuthProvider.register.test.tsx`
   - Mock `authClient` (keep the real module, replace `me` and `register`; `me` resolves `null`). Use `findBy` queries.
   - `useAuth()` gives `status` `signedOut` and `user` null; `register` success gives `signedIn` with the user; failure rejects with the `AuthError` and stays `signedOut`.
   - Verify: `(cd frontend && npx vitest run tests/auth/AuthProvider.register.test.tsx 2>&1 | grep -E 'FAIL|Failed to')`
 
-- [ ] T051 [US1] Create `frontend/src/auth/AuthProvider.tsx` exporting `AuthProvider` and `useAuth`
+- [X] T051 [US1] Create `frontend/src/auth/AuthProvider.tsx` exporting `AuthProvider` and `useAuth`
   - `type AuthStatus = 'loading' | 'signedOut' | 'signedIn'`; start at `signedOut` (T084 adds restore). `register` as in T050.
   - Verify: `(cd frontend && npx vitest run tests/auth/AuthProvider.register.test.tsx && npx tsc --noEmit)`
 
-- [ ] T052 [US1] Red: write the sign-up form test in `frontend/tests/components/SignUpForm.test.tsx`
+- [X] T052 [US1] Red: write the sign-up form test in `frontend/tests/components/SignUpForm.test.tsx`
   - Mock `useAuth`. Labels "Email" and "Password", `autocomplete` `email` and `new-password`, button "Create account"; button "Sign in instead" calls `onSwitchToSignIn`.
   - A rejected `AuthError` shows each `fieldErrors` message next to its field (`aria-invalid`, `aria-describedby`, `role="alert"`) and focuses the first invalid field; an error without fields shows as a form alert; the button is disabled while pending.
   - Verify: `(cd frontend && npx vitest run tests/components/SignUpForm.test.tsx 2>&1 | grep -E 'FAIL|Failed to')`
 
-- [ ] T053 [US1] Create `frontend/src/components/SignUpForm.tsx`
+- [X] T053 [US1] Create `frontend/src/components/SignUpForm.tsx`
   - Props `{ onSwitchToSignIn?: () => void; autoFocus?: boolean }`; heading "Create your account"; `<form noValidate>` (the server validates); ids `signup-email`, `signup-password`.
   - Verify: `(cd frontend && npx vitest run tests/components/SignUpForm.test.tsx && npx tsc --noEmit)`
 
-- [ ] T054 [US1] Red: write the app sign-up test in `frontend/tests/App.signup.test.tsx`
+- [X] T054 [US1] Red: write the app sign-up test in `frontend/tests/App.signup.test.tsx`
   - Render `<AuthProvider><App/></AuthProvider>` with `me` mocked `mockResolvedValueOnce(null).mockResolvedValue(user)`. Signed out: sign-up form and no chat. After registering: the "Caramel AI Tech Support" heading appears with no page reload.
   - Verify: `(cd frontend && npx vitest run tests/App.signup.test.tsx 2>&1 | grep -E 'FAIL|Failed to')`
 
-- [ ] T055 [US1] Choose between form and chat in `frontend/src/App.tsx` and wrap it in `AuthProvider` in `frontend/src/main.tsx`
+- [X] T055 [US1] Choose between form and chat in `frontend/src/App.tsx` and wrap it in `AuthProvider` in `frontend/src/main.tsx`
   - Signed in: `<ChatWindow key={user.id} />`. Otherwise `<SignUpForm />`.
   - Verify: `(cd frontend && npx vitest run tests/App.signup.test.tsx && npx tsc --noEmit)`
 

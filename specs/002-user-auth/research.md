@@ -81,7 +81,7 @@ IDs use an `A-` prefix so they do not collide with the `R-` entries in `specs/00
   - Check against a bundled list in `backend/src/main/resources/auth/common-passwords.txt`, loaded once into a set at startup. The list is compared case-insensitively and holds only entries of 12 characters or more, because shorter ones are already rejected by the length rule.
 - **Rationale**: A bundled list has no runtime dependency, no privacy exposure, and no outage mode. Filtering to 12 or more characters keeps the file small.
 - **Alternatives**: The Have I Been Pwned range API. Rejected: sends a hash prefix of every new password to a third party, and sign-up would fail whenever that service is down, which breaks the reliability goal.
-- **Evidence**: The word list source is **Unverified**. The implementation must pick a list with a licence that permits redistribution (for example, a public top-passwords list) and record the source and licence in the file header. The same normalization applies at sign-in, or a correct password would be refused.
+- **Evidence**: **Verified** (downloaded 2026-11-28). Source: SecLists, `https://raw.githubusercontent.com/danielmiessler/SecLists/master/Passwords/Common-Credentials/100k-most-used-passwords-NCSC.txt`. Licence: MIT, Copyright (c) 2018 Daniel Miessler (`https://raw.githubusercontent.com/danielmiessler/SecLists/master/LICENSE`), which permits redistribution. The file header records the source and carries the whole licence text. The bundled file keeps the entries of 12 characters or more, lower-cased and de-duplicated. The same normalization applies at sign-in, or a correct password would be refused.
 
 ## A-5. CSRF with a cookie session and a single-page app
 
