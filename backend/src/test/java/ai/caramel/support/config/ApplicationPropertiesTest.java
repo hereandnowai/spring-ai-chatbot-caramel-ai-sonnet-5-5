@@ -40,4 +40,26 @@ class ApplicationPropertiesTest {
         assertThat(properties.getProperty("support.reply.thinking.enabled")).isEqualTo("true");
         assertThat(properties.getProperty("support.reply.thinking.mode")).isIn("native", "tags");
     }
+
+    /**
+     * Feature 002, research A-9: the connection comes from the environment or {@code .env}, the
+     * schema comes from Flyway only, and Compose starts the development database without stopping
+     * it.
+     */
+    @Test
+    void databaseComesFromTheEnvironmentAndOnlyFlywayChangesTheSchema() {
+        assertThat(properties.getProperty("spring.datasource.url"))
+                .isEqualTo("${DB_URL:jdbc:postgresql://localhost:5432/caramel}");
+        assertThat(properties.getProperty("spring.datasource.username"))
+                .isEqualTo("${DB_USERNAME:caramel}");
+        assertThat(properties.getProperty("spring.datasource.password"))
+                .isEqualTo("${DB_PASSWORD:}");
+        assertThat(properties.getProperty("spring.datasource.hikari.connection-timeout"))
+                .isEqualTo("5000");
+        assertThat(properties.getProperty("spring.sql.init.mode")).isEqualTo("never");
+        assertThat(properties.getProperty("spring.docker.compose.lifecycle-management"))
+                .isEqualTo("start-only");
+        assertThat(properties.getProperty("spring.docker.compose.file"))
+                .isEqualTo("../compose.yaml");
+    }
 }

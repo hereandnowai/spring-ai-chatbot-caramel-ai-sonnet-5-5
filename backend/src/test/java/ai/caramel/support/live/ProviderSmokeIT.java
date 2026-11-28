@@ -2,6 +2,7 @@ package ai.caramel.support.live;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
+import ai.caramel.support.TestcontainersConfiguration;
 import java.util.List;
 import java.util.Objects;
 import java.util.stream.Collectors;
@@ -14,6 +15,7 @@ import org.springframework.ai.chat.model.Generation;
 import org.springframework.ai.chat.prompt.Prompt;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.context.annotation.Import;
 
 /**
  * Gate G-1 (research R-1, R-14): one real call to the configured model through the Google GenAI
@@ -23,6 +25,7 @@ import org.springframework.boot.test.context.SpringBootTest;
  */
 @SpringBootTest
 @EnabledIfEnvironmentVariable(named = "GOOGLE_API_KEY", matches = ".+")
+@Import(TestcontainersConfiguration.class)
 class ProviderSmokeIT {
 
     @Autowired

@@ -2,6 +2,7 @@ package ai.caramel.support.live;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
+import ai.caramel.support.TestcontainersConfiguration;
 import com.google.genai.errors.ApiException;
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
@@ -31,6 +32,7 @@ import org.springframework.ai.google.genai.metadata.GoogleGenAiUsage;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.context.annotation.Import;
 import org.springframework.core.io.Resource;
 import reactor.core.Disposable;
 import reactor.core.publisher.Flux;
@@ -49,6 +51,7 @@ import reactor.core.scheduler.Schedulers;
  */
 @SpringBootTest(properties = "spring.ai.google.genai.chat.include-thoughts=true")
 @EnabledIfEnvironmentVariable(named = "GOOGLE_API_KEY", matches = ".+")
+@Import(TestcontainersConfiguration.class)
 class ThinkingSmokeIT {
 
     private static final Path REPORT = Path.of("target", "eval-report", "thinking-spike.txt");

@@ -4,6 +4,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.doAnswer;
 
+import ai.caramel.support.TestcontainersConfiguration;
 import ai.caramel.support.chat.ChatErrorCode;
 import ai.caramel.support.chat.ChatEvent;
 import ai.caramel.support.chat.ChatService;
@@ -31,6 +32,7 @@ import org.springframework.ai.chat.model.Generation;
 import org.springframework.ai.chat.prompt.Prompt;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.context.annotation.Import;
 import org.springframework.core.io.ClassPathResource;
 import org.springframework.test.context.bean.override.mockito.MockitoSpyBean;
 import reactor.core.publisher.Flux;
@@ -56,6 +58,7 @@ import tools.jackson.databind.ObjectMapper;
  */
 @SpringBootTest
 @EnabledIfEnvironmentVariable(named = "GOOGLE_API_KEY", matches = ".+")
+@Import(TestcontainersConfiguration.class)
 class GuardrailEvalIT {
 
     private static final Path REPORT_DIR = Path.of("target", "eval-report");

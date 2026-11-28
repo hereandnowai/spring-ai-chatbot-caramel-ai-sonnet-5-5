@@ -29,7 +29,7 @@ Mark each task [X] immediately after its Verify command passes. Never mark a tas
 
 **Purpose**: Record the decisions, add the database, and get the existing 001 and 003 tests passing on Testcontainers. No security code and no security dependency in this phase.
 
-- [ ] T001 Record the auth decisions in sections 13 and 8 of `002-prd-user-auth.md` (gate: nothing else starts before this)
+- [X] T001 Record the auth decisions in sections 13 and 8 of `002-prd-user-auth.md` (gate: nothing else starts before this)
   - Section 13: keep the heading `## 13. Open Questions` and all nine bullets. End each bullet with `**Decided (2026-11-28):** ...`:
     1. User store: PostgreSQL 17 in every environment; production host still open.
     2. Session mechanism: server-side session cookie; no JWT.
@@ -43,50 +43,50 @@ Mark each task [X] immediately after its Verify command passes. Never mark a tas
   - Section 8: replace the embedded-database and JPA recommendation in the "User store" bullet with: PostgreSQL 17, accessed through `JdbcClient`, schema by Flyway, development database from `compose.yaml`.
   - Verify: `test "$(grep -c 'Decided (2026-11-28)' 002-prd-user-auth.md)" -eq 9 && grep -q 'Flyway' 002-prd-user-auth.md && grep -q 'compose.yaml' 002-prd-user-auth.md && ! grep -q 'embedded file-backed database' 002-prd-user-auth.md`
 
-- [ ] T002 Bring the rest of the PRD in line before any code in sections 5, 6, 7, 9, and 12 of `002-prd-user-auth.md`
+- [X] T002 Bring the rest of the PRD in line before any code in sections 5, 6, 7, 9, and 12 of `002-prd-user-auth.md`
   - Sections 5 and 6: move password reset to out of scope (deferred).
   - Sections 6 and 7: sign-up is limited to 5 per hour per client address and 5 per hour per email address; sign-in to 10 per minute per client address, plus a growing delay after 5 failures for one email.
   - Section 9: delete both password-reset rows. Add: `GET /api/chat/{conversationId}` needs a session and always answers `404`; `DELETE` of an unknown identifier answers `404`; a caller with no session gets `401` even without a CSRF token. Replace "problem-detail style" with the `ApiError` body and list the status and code table from `specs/002-user-auth/contracts/chat-api-auth-changes.md` and `auth-api.openapi.yaml`, including `CONVERSATION_NOT_FOUND`.
   - Section 12: mark the email delivery risk as deferred.
   - Verify: `! grep -q '/api/auth/password-reset' 002-prd-user-auth.md && grep -q 'CONVERSATION_NOT_FOUND' 002-prd-user-auth.md && grep -q '5 per hour' 002-prd-user-auth.md`
 
-- [ ] T003 [P] Create the development database file `compose.yaml`
+- [X] T003 [P] Create the development database file `compose.yaml`
   - One service `postgres`, image `pgvector/pgvector:pg17`, ports `"127.0.0.1:5432:5432"`, named volume `pgdata` mounted at `/var/lib/postgresql/data`.
   - Environment: `POSTGRES_DB: caramel`, `POSTGRES_USER: ${DB_USERNAME:-caramel}`, `POSTGRES_PASSWORD: ${DB_PASSWORD:?set DB_PASSWORD in .env}`.
   - Healthcheck: `["CMD-SHELL", "pg_isready -U $${POSTGRES_USER} -d $${POSTGRES_DB}"]` with an interval and retries.
   - No `org.springframework.boot.service-connection` label.
   - Verify: `DB_PASSWORD=verify-only docker compose config -q && grep -q 'pgvector/pgvector:pg17' compose.yaml`
 
-- [ ] T004 [P] Add database and cookie placeholders to `.env.example`
+- [X] T004 [P] Add database and cookie placeholders to `.env.example`
   - Keep the `GOOGLE_API_KEY=` line. Add `DB_USERNAME=caramel` and `DB_PASSWORD=your-local-db-password`.
   - Add commented lines `# DB_URL=jdbc:postgresql://localhost:5432/caramel` (a blank `DB_URL=` would override the default) and `# SESSION_COOKIE_SECURE=false` with a comment: unset means `true`; set `false` only for local HTTP.
   - Do not edit `.env`.
   - Verify: `test "$(grep -cE '^(# )?(DB_URL|DB_USERNAME|DB_PASSWORD|SESSION_COOKIE_SECURE)=' .env.example)" -eq 4 && ! grep -q '^DB_URL=' .env.example`
 
-- [ ] T005 Add the database and Testcontainers dependencies to `backend/pom.xml`
+- [X] T005 Add the database and Testcontainers dependencies to `backend/pom.xml`
   - No version on managed artifacts. Compile: `spring-boot-starter-jdbc`, `spring-boot-starter-flyway`, `org.flywaydb:flyway-database-postgresql`, `org.bouncycastle:bcprov-jdk18on` (version `${bouncycastle.version}`, property set to `1.87`). Runtime: `org.postgresql:postgresql`. Optional: `spring-boot-docker-compose`. Test: `spring-boot-testcontainers`, `org.testcontainers:testcontainers-postgresql`, `org.testcontainers:testcontainers-junit-jupiter`.
   - Never declare `flyway-core`. Do **not** add any security starter yet (T015 does).
   - Verify: `grep -q 'testcontainers-postgresql' backend/pom.xml && ! grep -q 'spring-boot-starter-security' backend/pom.xml && (cd backend && mvn -q -B test-compile)`
 
-- [ ] T006 Red: add a datasource settings test in `backend/src/test/java/ai/caramel/support/config/ApplicationPropertiesTest.java`
+- [X] T006 Red: add a datasource settings test in `backend/src/test/java/ai/caramel/support/config/ApplicationPropertiesTest.java`
   - New method asserting these raw values: `spring.datasource.url` = `${DB_URL:jdbc:postgresql://localhost:5432/caramel}`, `spring.datasource.username` = `${DB_USERNAME:caramel}`, `spring.datasource.password` = `${DB_PASSWORD:}`, `spring.datasource.hikari.connection-timeout` = `5000`, `spring.sql.init.mode` = `never`, `spring.docker.compose.lifecycle-management` = `start-only`, `spring.docker.compose.file` = `../compose.yaml`.
   - Verify: `(cd backend && mvn -B test -Dtest=ApplicationPropertiesTest 2>&1 | grep -E '(Failures|Errors): [1-9]')`
 
-- [ ] T007 Add the seven datasource, Flyway-only, and Compose settings from T006 to `backend/src/main/resources/application.properties`
+- [X] T007 Add the seven datasource, Flyway-only, and Compose settings from T006 to `backend/src/main/resources/application.properties`
   - Add them under a new `# --- Database` comment block.
   - Verify: `(cd backend && mvn -q -B test -Dtest=ApplicationPropertiesTest)`
 
-- [ ] T008 Create the shared test database in `backend/src/test/java/ai/caramel/support/TestcontainersConfiguration.java`
+- [X] T008 Create the shared test database in `backend/src/test/java/ai/caramel/support/TestcontainersConfiguration.java`
   - `@TestConfiguration(proxyBeanMethods = false) public class TestcontainersConfiguration`.
   - One `private static final org.testcontainers.postgresql.PostgreSQLContainer` (not the old `org.testcontainers.containers` class, and it takes no type argument), built from `DockerImageName.parse("pgvector/pgvector:pg17").asCompatibleSubstituteFor("postgres")`, as an anonymous subclass whose `stop()` does nothing (it is shared across test contexts), with `withCommand("postgres", "-c", "max_connections=300")`.
   - One `@Bean @ServiceConnection` method returns it.
   - Verify: `(cd backend && mvn -q -B test-compile)`
 
-- [ ] T009 Use the test database in the six full-context tests under `backend/src/test/java/ai/caramel/support/`
+- [X] T009 Use the test database in the six full-context tests under `backend/src/test/java/ai/caramel/support/`
   - Add `@Import(TestcontainersConfiguration.class)` to `chat/ConversationIsolationTest`, `chat/MemoryWindowTest`, `web/ClearConversationTest`, `web/ConversationBusyTest`, `web/StreamingFlushTest`, `web/ApiKeyLeakTest`. Change nothing else.
   - Verify: `(cd backend && mvn -q -B test)`
 
-- [ ] T010 Use the test database in the three live tests under `backend/src/test/java/ai/caramel/support/live/`
+- [X] T010 Use the test database in the three live tests under `backend/src/test/java/ai/caramel/support/live/`
   - Add the same import to `ProviderSmokeIT`, `ThinkingSmokeIT`, `GuardrailEvalIT`. Change nothing else. Do not run `GuardrailEvalIT` here (over 10 minutes).
   - `GOOGLE_API_KEY` is already exported. If the provider answers 429 or 503, wait and run again.
   - Verify: `grep -q 'TestcontainersConfiguration.class' backend/src/test/java/ai/caramel/support/live/GuardrailEvalIT.java && (cd backend && mvn -B test -Dtest='ProviderSmokeIT,ThinkingSmokeIT')`

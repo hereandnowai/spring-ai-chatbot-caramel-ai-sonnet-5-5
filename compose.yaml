@@ -1,0 +1,23 @@
+# Development database for the user accounts (specs/002-user-auth, research A-9).
+# Compose reads DB_USERNAME and DB_PASSWORD from the .env file beside this one, so the application
+# and the container use the same values. PostgreSQL applies the password only when the volume is
+# first created.
+services:
+  postgres:
+    image: pgvector/pgvector:pg17
+    ports:
+      - "127.0.0.1:5432:5432"
+    environment:
+      POSTGRES_DB: caramel
+      POSTGRES_USER: ${DB_USERNAME:-caramel}
+      POSTGRES_PASSWORD: ${DB_PASSWORD:?set DB_PASSWORD in .env}
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U $${POSTGRES_USER} -d $${POSTGRES_DB}"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+volumes:
+  pgdata:

@@ -5,6 +5,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.when;
 
+import ai.caramel.support.TestcontainersConfiguration;
 import java.io.BufferedReader;
 import java.io.InputStreamReader;
 import java.io.OutputStream;
@@ -24,6 +25,7 @@ import org.springframework.ai.chat.prompt.ChatOptions;
 import org.springframework.ai.chat.prompt.Prompt;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.test.web.server.LocalServerPort;
+import org.springframework.context.annotation.Import;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import reactor.core.publisher.Flux;
 
@@ -41,6 +43,7 @@ import reactor.core.publisher.Flux;
             "spring.ai.google.genai.api-key=test-key-not-real",
             "support.reply.thinking.mode=native"
         })
+@Import(TestcontainersConfiguration.class)
 class StreamingFlushTest {
 
     private static final String CONVERSATION = "11111111-1111-4111-8111-111111111111";

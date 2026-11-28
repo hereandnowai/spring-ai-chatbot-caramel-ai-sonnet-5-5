@@ -7,6 +7,7 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 
+import ai.caramel.support.TestcontainersConfiguration;
 import java.io.IOException;
 import java.util.ArrayList;
 import java.util.List;
@@ -21,6 +22,7 @@ import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.test.system.CapturedOutput;
 import org.springframework.boot.test.system.OutputCaptureExtension;
 import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
+import org.springframework.context.annotation.Import;
 import org.springframework.http.MediaType;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.test.web.servlet.MockMvc;
@@ -34,6 +36,7 @@ import reactor.core.publisher.Flux;
 @SpringBootTest(properties = "spring.ai.google.genai.api-key=" + ApiKeyLeakTest.CANARY)
 @AutoConfigureMockMvc
 @ExtendWith(OutputCaptureExtension.class)
+@Import(TestcontainersConfiguration.class)
 class ApiKeyLeakTest {
 
     static final String CANARY = "CANARY-KEY-do-not-leak-98765";
