@@ -10,6 +10,8 @@ import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
 import org.springframework.http.converter.HttpMessageNotReadableException;
+import org.springframework.security.access.AccessDeniedException;
+import org.springframework.security.core.AuthenticationException;
 import org.springframework.web.bind.MethodArgumentNotValidException;
 import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.RestControllerAdvice;
@@ -44,6 +46,15 @@ public class GlobalExceptionHandler {
         return error(HttpStatus.CONFLICT, ChatErrorCode.CONVERSATION_BUSY);
     }
 
+    /**
+     * Security refusals belong to the security filter chain, which answers them with 401 or 403.
+     * Throwing them on keeps the catch-all below from turning them into a 500.
+     */
+    @ExceptionHandler({AccessDeniedException.class, AuthenticationException.class})
+    void securityFailure(RuntimeException ex) {
+        throw ex;
+    }
+
     @ExceptionHandler(Exception.class)
     ResponseEntity<ApiError> unexpected(Exception ex) {
         log.warn("Unhandled request failure: {}", ex.getClass().getSimpleName());
@@ -57,9 +68,12 @@ public class GlobalExceptionHandler {
     /** HTTP status for a failure that is reported before any stream has started. */
     static HttpStatus statusFor(ChatErrorCode code) {
         return switch (code) {
-            case INVALID_REQUEST -> HttpStatus.BAD_REQUEST;
+            case INVALID_REQUEST, WEAK_PASSWORD -> HttpStatus.BAD_REQUEST;
+            case UNAUTHENTICATED, INVALID_CREDENTIALS -> HttpStatus.UNAUTHORIZED;
+            case CSRF_INVALID -> HttpStatus.FORBIDDEN;
+            case CONVERSATION_NOT_FOUND -> HttpStatus.NOT_FOUND;
             case RATE_LIMITED -> HttpStatus.TOO_MANY_REQUESTS;
-            case CONVERSATION_BUSY -> HttpStatus.CONFLICT;
+            case CONVERSATION_BUSY, EMAIL_UNAVAILABLE -> HttpStatus.CONFLICT;
             case PROVIDER_UNAVAILABLE, PROVIDER_RATE_LIMITED -> HttpStatus.SERVICE_UNAVAILABLE;
             case TIMEOUT -> HttpStatus.GATEWAY_TIMEOUT;
             case INTERNAL_ERROR -> HttpStatus.INTERNAL_SERVER_ERROR;

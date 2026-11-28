@@ -1,5 +1,6 @@
 package ai.caramel.support.web;
 
+import static ai.caramel.support.AuthTestSupport.signedIn;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.when;
@@ -7,7 +8,9 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 
+import ai.caramel.support.AuthTestSupport;
 import ai.caramel.support.TestcontainersConfiguration;
+import ai.caramel.support.auth.AuthenticatedUser;
 import java.io.IOException;
 import java.util.ArrayList;
 import java.util.List;
@@ -41,6 +44,8 @@ class ApiKeyLeakTest {
 
     static final String CANARY = "CANARY-KEY-do-not-leak-98765";
 
+    private static final AuthenticatedUser USER = AuthTestSupport.randomUser();
+
     @Autowired
     private MockMvc mvc;
 
@@ -58,10 +63,12 @@ class ApiKeyLeakTest {
         List<String> seen = new ArrayList<>();
         seen.add(record(mvc.perform(turn(conversation, "a question")).andReturn()));
         seen.add(record(mvc.perform(post("/api/chat")
+                        .with(signedIn(USER))
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("{not json")).andReturn()));
-        seen.add(record(mvc.perform(delete("/api/chat/not-a-uuid")).andReturn()));
-        seen.add(record(mvc.perform(delete("/api/chat/" + conversation)).andReturn()));
+        seen.add(record(mvc.perform(delete("/api/chat/not-a-uuid").with(signedIn(USER))).andReturn()));
+        seen.add(record(mvc.perform(delete("/api/chat/" + conversation)
+                        .with(signedIn(USER))).andReturn()));
         for (int i = 0; i < 25; i++) {
             seen.add(record(mvc.perform(turn(conversation, "burst " + i)).andReturn()));
         }
@@ -86,6 +93,7 @@ class ApiKeyLeakTest {
 
     private static org.springframework.test.web.servlet.RequestBuilder turn(String conversation, String message) {
         return post("/api/chat")
+                .with(signedIn(USER))
                 .contentType(MediaType.APPLICATION_JSON)
                 .accept(MediaType.TEXT_EVENT_STREAM)
                 .content("{\"conversationId\":\"" + conversation + "\",\"message\":\"" + message + "\"}");

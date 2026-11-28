@@ -1,5 +1,6 @@
 package ai.caramel.support.web;
 
+import static ai.caramel.support.AuthTestSupport.signedIn;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.when;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.asyncDispatch;
@@ -8,7 +9,9 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.request;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
+import ai.caramel.support.AuthTestSupport;
 import ai.caramel.support.TestcontainersConfiguration;
+import ai.caramel.support.auth.AuthenticatedUser;
 import java.util.List;
 import java.util.UUID;
 import org.hamcrest.Matchers;
@@ -37,6 +40,8 @@ import reactor.core.publisher.Sinks;
 @AutoConfigureMockMvc
 @Import(TestcontainersConfiguration.class)
 class ConversationBusyTest {
+
+    private static final AuthenticatedUser USER = AuthTestSupport.randomUser();
 
     @Autowired
     private MockMvc mvc;
@@ -78,6 +83,7 @@ class ConversationBusyTest {
 
     private static org.springframework.test.web.servlet.RequestBuilder turn(String conversation, String message) {
         return post("/api/chat")
+                .with(signedIn(USER))
                 .contentType(MediaType.APPLICATION_JSON)
                 .content("{\"conversationId\":\"" + conversation + "\",\"message\":\"" + message + "\"}");
     }

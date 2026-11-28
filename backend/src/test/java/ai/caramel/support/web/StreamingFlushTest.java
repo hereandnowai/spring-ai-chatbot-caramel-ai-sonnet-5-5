@@ -5,16 +5,22 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.when;
 
+import ai.caramel.support.TestSessionConfiguration;
 import ai.caramel.support.TestcontainersConfiguration;
 import java.io.BufferedReader;
 import java.io.InputStreamReader;
 import java.io.OutputStream;
+import java.net.HttpCookie;
 import java.net.HttpURLConnection;
 import java.net.URI;
+import java.net.http.HttpClient;
+import java.net.http.HttpRequest;
+import java.net.http.HttpResponse;
 import java.time.Duration;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.UUID;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.ai.chat.messages.AssistantMessage;
@@ -43,10 +49,8 @@ import reactor.core.publisher.Flux;
             "spring.ai.google.genai.api-key=test-key-not-real",
             "support.reply.thinking.mode=native"
         })
-@Import(TestcontainersConfiguration.class)
+@Import({TestcontainersConfiguration.class, TestSessionConfiguration.class})
 class StreamingFlushTest {
-
-    private static final String CONVERSATION = "11111111-1111-4111-8111-111111111111";
 
     @LocalServerPort
     private int port;
@@ -92,13 +96,18 @@ class StreamingFlushTest {
 
     /** Returns, for each SSE event name, the time in ms at which its first line arrived. */
     private Map<String, Long> readEventTimes() throws Exception {
+        // Signed in before the clock starts, so these two calls are not part of the timings.
+        SignedInCookies cookies = signIn();
         HttpURLConnection connection = (HttpURLConnection)
                 URI.create("http://localhost:" + port + "/api/chat").toURL().openConnection();
         connection.setRequestMethod("POST");
         connection.setDoOutput(true);
         connection.setRequestProperty("Content-Type", "application/json");
         connection.setRequestProperty("Accept", "text/event-stream");
-        String body = "{\"conversationId\":\"" + CONVERSATION + "\",\"message\":\"hi\"}";
+        connection.setRequestProperty(
+                "Cookie", "JSESSIONID=" + cookies.sessionId() + "; XSRF-TOKEN=" + cookies.csrfToken());
+        connection.setRequestProperty("X-XSRF-TOKEN", cookies.csrfToken());
+        String body = "{\"conversationId\":\"" + UUID.randomUUID() + "\",\"message\":\"hi\"}";
         try (OutputStream out = connection.getOutputStream()) {
             out.write(body.getBytes(UTF_8));
         }
@@ -121,6 +130,33 @@ class StreamingFlushTest {
         assertThat(seen).containsKeys("token", "done");
         return seen;
     }
+
+    /** A CSRF token from the first call the app makes, and a signed-in session. */
+    private SignedInCookies signIn() throws Exception {
+        try (HttpClient client = HttpClient.newHttpClient()) {
+            HttpResponse<Void> me = client.send(
+                    HttpRequest.newBuilder(URI.create("http://localhost:" + port + "/api/auth/me")).build(),
+                    HttpResponse.BodyHandlers.discarding());
+            HttpResponse<Void> session = client.send(
+                    HttpRequest.newBuilder(URI.create("http://localhost:" + port + "/test-support/session"))
+                            .POST(HttpRequest.BodyPublishers.noBody())
+                            .build(),
+                    HttpResponse.BodyHandlers.discarding());
+            return new SignedInCookies(cookie(session, "JSESSIONID"), cookie(me, "XSRF-TOKEN"));
+        }
+    }
+
+    private static String cookie(HttpResponse<?> response, String name) {
+        return response.headers().allValues("Set-Cookie").stream()
+                .flatMap(header -> HttpCookie.parse(header).stream())
+                .filter(cookie -> cookie.getName().equals(name))
+                .map(HttpCookie::getValue)
+                .findFirst()
+                // The message names the cookie only: header values are credentials.
+                .orElseThrow(() -> new AssertionError("No " + name + " cookie was set"));
+    }
+
+    private record SignedInCookies(String sessionId, String csrfToken) {}
 
     /** One thought, then three answer chunks, each after 400 ms spent on the subscribing thread. */
     private static Flux<ChatResponse> blockingReply() {

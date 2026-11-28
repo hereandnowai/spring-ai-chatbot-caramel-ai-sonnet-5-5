@@ -1,5 +1,6 @@
 package ai.caramel.support.web;
 
+import static ai.caramel.support.AuthTestSupport.signedIn;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
@@ -10,37 +11,51 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.request;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
+import ai.caramel.support.AuthTestSupport;
 import ai.caramel.support.TestSettings;
+import ai.caramel.support.auth.AuthenticatedUser;
+import ai.caramel.support.auth.SecurityConfig;
+import ai.caramel.support.auth.UserRepository;
 import ai.caramel.support.chat.ChatErrorCode;
 import ai.caramel.support.chat.ChatEvent;
 import ai.caramel.support.chat.ChatFailure;
 import ai.caramel.support.chat.ChatService;
 import ai.caramel.support.config.SupportProperties;
 import java.time.Clock;
+import java.util.concurrent.atomic.AtomicReference;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.TestConfiguration;
 import org.springframework.boot.webmvc.test.autoconfigure.WebMvcTest;
 import org.springframework.context.annotation.Bean;
+import org.springframework.context.annotation.Import;
 import org.springframework.http.MediaType;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.MvcResult;
+import org.springframework.web.context.request.RequestContextHolder;
+import org.springframework.web.context.request.ServletRequestAttributes;
 import reactor.core.publisher.Flux;
 
 /**
  * SSE framing and request validation for {@code POST /api/chat}, with the service stubbed.
  */
 @WebMvcTest(ChatController.class)
+@Import(SecurityConfig.class)
 class ChatControllerStreamTest {
 
     private static final String CONVERSATION = "11111111-1111-4111-8111-111111111111";
+    private static final AuthenticatedUser USER = AuthTestSupport.randomUser();
 
     @Autowired
     private MockMvc mvc;
 
     @MockitoBean
     private ChatService chatService;
+
+    /** The security configuration looks accounts up here; the slice has no database. */
+    @MockitoBean
+    private UserRepository userRepository;
 
     /**
      * {@code @WebMvcTest} includes servlet filters, so {@link RateLimitFilter} is created here and
@@ -100,6 +115,7 @@ class ChatControllerStreamTest {
                 new ChatEvent.Failed(ChatFailure.of(ChatErrorCode.PROVIDER_UNAVAILABLE))));
 
         MvcResult result = mvc.perform(post("/api/chat")
+                        .with(signedIn(USER))
                         .contentType(MediaType.APPLICATION_JSON)
                         .accept(MediaType.TEXT_EVENT_STREAM)
                         .content(validRequest("hi")))
@@ -136,9 +152,30 @@ class ChatControllerStreamTest {
         assertThat(body).contains("event:error").contains("\"PROVIDER_UNAVAILABLE\"");
     }
 
+    /**
+     * A reply is written from another thread while the request thread is still leaving the filter
+     * chain, and response headers are not safe for two writers. So the security headers must be on
+     * the response before the controller is reached, not added on the way out.
+     */
+    @Test
+    void securityHeadersAreWrittenBeforeTheReplyStartsStreaming() throws Exception {
+        AtomicReference<Boolean> presentWhenTheReplyStarted = new AtomicReference<>();
+        when(chatService.stream(any(), any())).thenAnswer(call -> {
+            ServletRequestAttributes current =
+                    (ServletRequestAttributes) RequestContextHolder.currentRequestAttributes();
+            presentWhenTheReplyStarted.set(current.getResponse().containsHeader("X-Content-Type-Options"));
+            return Flux.just(new ChatEvent.Done());
+        });
+
+        streamBody(validRequest("hi"));
+
+        assertThat(presentWhenTheReplyStarted.get()).isTrue();
+    }
+
     @Test
     void rejectsMalformedConversationIdWith400() throws Exception {
         mvc.perform(post("/api/chat")
+                        .with(signedIn(USER))
                         .contentType(MediaType.APPLICATION_JSON)
                         .accept(MediaType.TEXT_EVENT_STREAM) // as the real client sends it
                         .content("{\"conversationId\":\"not-a-uuid\",\"message\":\"hi\"}"))
@@ -149,6 +186,7 @@ class ChatControllerStreamTest {
     @Test
     void rejectsBlankMessageWith400() throws Exception {
         mvc.perform(post("/api/chat")
+                        .with(signedIn(USER))
                         .contentType(MediaType.APPLICATION_JSON)
                         .accept(MediaType.TEXT_EVENT_STREAM) // as the real client sends it
                         .content(validRequest("   ")))
@@ -159,6 +197,7 @@ class ChatControllerStreamTest {
     void rejectsMessageLongerThan4000CharactersWith400() throws Exception {
         String tooLong = "a".repeat(4001);
         mvc.perform(post("/api/chat")
+                        .with(signedIn(USER))
                         .contentType(MediaType.APPLICATION_JSON)
                         .accept(MediaType.TEXT_EVENT_STREAM) // as the real client sends it
                         .content(validRequest(tooLong)))
@@ -167,6 +206,7 @@ class ChatControllerStreamTest {
 
     private String streamBody(String json) throws Exception {
         MvcResult started = mvc.perform(post("/api/chat")
+                        .with(signedIn(USER))
                         .contentType(MediaType.APPLICATION_JSON)
                         .accept(MediaType.TEXT_EVENT_STREAM)
                         .content(json))

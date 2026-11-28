@@ -27,7 +27,28 @@ public enum ChatErrorCode {
             true),
     INTERNAL_ERROR(
             "Something went wrong. Please try again.",
-            true);
+            true),
+
+    // Sign-in, sign-up, and conversation ownership (feature 002).
+    UNAUTHENTICATED(
+            "Your session has expired. Please sign in again.",
+            false),
+    INVALID_CREDENTIALS(
+            "Email or password is incorrect",
+            false),
+    EMAIL_UNAVAILABLE(
+            "We couldn't create an account with this email. If you already have one, sign in, "
+                    + "or contact support to reset your password.",
+            false),
+    WEAK_PASSWORD(
+            "Choose a different password.",
+            false),
+    CSRF_INVALID(
+            "Something went wrong with your request. Please try again.",
+            true),
+    CONVERSATION_NOT_FOUND(
+            "This conversation is no longer available. Please start a new chat.",
+            false);
 
     private final String userMessage;
     private final boolean retryable;

@@ -101,109 +101,109 @@ Checkpoint: cd frontend && npm test && npx tsc --noEmit
 
 **Purpose**: Users table, repository, password encoder, error codes, and the security filter chain with JSON `401` and CSRF. After this phase the browser app cannot chat until Phase 3. That is expected.
 
-- [ ] T011 Red: write the schema test in `backend/src/test/java/ai/caramel/support/auth/UsersSchemaTest.java`
+- [X] T011 Red: write the schema test in `backend/src/test/java/ai/caramel/support/auth/UsersSchemaTest.java`
   - `@SpringBootTest(properties = "spring.ai.google.genai.api-key=test-key-not-real")`, `@Import(TestcontainersConfiguration.class)`, use `JdbcClient`.
   - Assert table `users` has columns `id` (uuid), `email` (varchar 254, not null), `password_hash` (text, not null), `created_at` (timestamptz, not null, filled by default), and that inserting `x@example.com` then `X@example.com` (random local part) throws `DuplicateKeyException`.
   - Verify: `(cd backend && mvn -B test -Dtest=UsersSchemaTest 2>&1 | grep -E '(Failures|Errors): [1-9]')`
 
-- [ ] T012 Create the Flyway migration `backend/src/main/resources/db/migration/V1__create_users.sql`
+- [X] T012 Create the Flyway migration `backend/src/main/resources/db/migration/V1__create_users.sql`
   - `id uuid primary key`; `email varchar(254) not null` ("Stored trimmed and lower-cased"); `password_hash text not null`; `created_at timestamptz not null default now()`; "a unique index on `lower(email)`". No other columns.
   - Verify: `(cd backend && mvn -q -B test -Dtest=UsersSchemaTest)`
 
-- [ ] T013 Red: write the repository test in `backend/src/test/java/ai/caramel/support/auth/UserRepositoryTest.java`
+- [X] T013 Red: write the repository test in `backend/src/test/java/ai/caramel/support/auth/UserRepositoryTest.java`
   - Same annotations as T011; random email per test. API under test: `void insert(UUID id, String email, String passwordHash)`, `Optional<UserRepository.StoredUser> findByEmail(String email)`, record `StoredUser(UUID id, String email, String passwordHash)`.
   - Cases: insert then find; find with upper-case input succeeds; unknown email is empty; second insert differing only in case throws `DuplicateKeyException`; `StoredUser.toString()` contains neither hash nor email.
   - Verify: `(cd backend && mvn -B test -Dtest=UserRepositoryTest 2>&1 | grep -E 'COMPILATION ERROR|(Failures|Errors): [1-9]')`
 
-- [ ] T014 Create `backend/src/main/java/ai/caramel/support/auth/UserRepository.java`
+- [X] T014 Create `backend/src/main/java/ai/caramel/support/auth/UserRepository.java`
   - `@Repository`, `JdbcClient`, parameterized SQL only. Find "compares `lower(email)` with the lower-cased input" (`Locale.ROOT`). Let `DuplicateKeyException` propagate.
   - `StoredUser` overrides `toString` to print the id only.
   - Verify: `(cd backend && mvn -q -B test -Dtest=UserRepositoryTest)`
 
-- [ ] T015 Add the two security starters to `backend/pom.xml`
+- [X] T015 Add the two security starters to `backend/pom.xml`
   - `spring-boot-starter-security` (compile) and `spring-boot-starter-security-test` (test). No versions. Existing controller tests fail until T034; that is expected.
   - Verify: `grep -q 'spring-boot-starter-security-test' backend/pom.xml && (cd backend && mvn -q -B test-compile)`
 
-- [ ] T016 Red: write the encoder test in `backend/src/test/java/ai/caramel/support/auth/PasswordEncoderTest.java`
+- [X] T016 Red: write the encoder test in `backend/src/test/java/ai/caramel/support/auth/PasswordEncoderTest.java`
   - Plain unit test using `new SecurityConfig().passwordEncoder()`.
   - Cases: encoding starts with `{argon2@SpringSecurity_v5_8}$argon2id$`; a 128-character password matches; the same password with a different last character does not; encoding twice gives different values. Print the duration of one encode in milliseconds.
   - Verify: `(cd backend && mvn -B test -Dtest=PasswordEncoderTest 2>&1 | grep -E 'COMPILATION ERROR|(Failures|Errors): [1-9]')`
 
-- [ ] T017 Create `backend/src/main/java/ai/caramel/support/auth/SecurityConfig.java` with only the `PasswordEncoder` bean
+- [X] T017 Create `backend/src/main/java/ai/caramel/support/auth/SecurityConfig.java` with only the `PasswordEncoder` bean
   - `@Configuration(proxyBeanMethods = false) public class SecurityConfig`. Never add a constructor; later tasks take dependencies as `@Bean` method parameters.
   - `@Bean PasswordEncoder passwordEncoder()`: a `DelegatingPasswordEncoder` with id `argon2@SpringSecurity_v5_8` mapped to `Argon2PasswordEncoder.defaultsForSpringSecurity_v5_8()`. Do not use `PasswordEncoderFactories` (it encodes with bcrypt).
   - Verify: `(cd backend && mvn -q -B test -Dtest=PasswordEncoderTest)`
 
-- [ ] T018 Red: write the principal test in `backend/src/test/java/ai/caramel/support/auth/AuthenticatedUserTest.java`
+- [X] T018 Red: write the principal test in `backend/src/test/java/ai/caramel/support/auth/AuthenticatedUserTest.java`
   - API: `new AuthenticatedUser(UUID id, String email, String passwordHash)`, `id()`, `email()`.
   - Cases: it is a `UserDetails` and `CredentialsContainer`; `getUsername()` is the email; no authorities; `eraseCredentials()` makes `getPassword()` null; `toString()` has neither hash nor email; it is `Serializable`.
   - Verify: `(cd backend && mvn -B test -Dtest=AuthenticatedUserTest 2>&1 | grep -E 'COMPILATION ERROR|(Failures|Errors): [1-9]')`
 
-- [ ] T019 Create `backend/src/main/java/ai/caramel/support/auth/AuthenticatedUser.java`
+- [X] T019 Create `backend/src/main/java/ai/caramel/support/auth/AuthenticatedUser.java`
   - A final class (not a record, because the hash is erased) matching T018. `equals` and `hashCode` use `id`.
   - Verify: `(cd backend && mvn -q -B test -Dtest=AuthenticatedUserTest)`
 
-- [ ] T020 Red: write the user lookup test in `backend/src/test/java/ai/caramel/support/auth/UserLookupTest.java`
+- [X] T020 Red: write the user lookup test in `backend/src/test/java/ai/caramel/support/auth/UserLookupTest.java`
   - Unit test with a Mockito `UserRepository`: `new SecurityConfig().userDetailsService(repository)` returns an `AuthenticatedUser` for a known email and throws `UsernameNotFoundException` for an unknown one.
   - Verify: `(cd backend && mvn -B test -Dtest=UserLookupTest 2>&1 | grep -E 'COMPILATION ERROR|(Failures|Errors): [1-9]')`
 
-- [ ] T021 Add the `UserDetailsService` and `AuthenticationManager` beans to `backend/src/main/java/ai/caramel/support/auth/SecurityConfig.java`
+- [X] T021 Add the `UserDetailsService` and `AuthenticationManager` beans to `backend/src/main/java/ai/caramel/support/auth/SecurityConfig.java`
   - `UserDetailsService userDetailsService(UserRepository)` returns a new `AuthenticatedUser` per call. This bean also stops Boot creating a generated default user.
   - `AuthenticationManager authenticationManager(UserDetailsService, PasswordEncoder)`: a `ProviderManager` over `new DaoAuthenticationProvider(userDetailsService)` with the encoder set.
   - Verify: `(cd backend && mvn -q -B test -Dtest=UserLookupTest)`
 
-- [ ] T022 Red: write the error code test in `backend/src/test/java/ai/caramel/support/web/ApiErrorTest.java`
+- [X] T022 Red: write the error code test in `backend/src/test/java/ai/caramel/support/web/ApiErrorTest.java`
   - Assert these `ChatErrorCode` messages, and `GlobalExceptionHandler.statusFor`: `UNAUTHENTICATED` 401 "Your session has expired. Please sign in again."; `INVALID_CREDENTIALS` 401 "Email or password is incorrect"; `EMAIL_UNAVAILABLE` 409 "We couldn't create an account with this email. If you already have one, sign in, or contact support to reset your password."; `WEAK_PASSWORD` 400 "Choose a different password."; `CSRF_INVALID` 403 "Something went wrong with your request. Please try again."; `CONVERSATION_NOT_FOUND` 404 "This conversation is no longer available. Please start a new chat."
   - With `tools.jackson.databind.ObjectMapper`: `ApiError.of(ChatErrorCode.TIMEOUT)` has no `fieldErrors` key and still has `retryAfterSeconds`; `new ApiError(code, message, null, List.of(new ApiError.FieldError("password", "x")))` includes it.
   - Verify: `(cd backend && mvn -B test -Dtest=ApiErrorTest 2>&1 | grep -E 'COMPILATION ERROR|(Failures|Errors): [1-9]')`
 
-- [ ] T023 Add the six codes and `fieldErrors` in `backend/src/main/java/ai/caramel/support/chat/ChatErrorCode.java`, `web/ApiError.java`, `web/GlobalExceptionHandler.java`
+- [X] T023 Add the six codes and `fieldErrors` in `backend/src/main/java/ai/caramel/support/chat/ChatErrorCode.java`, `web/ApiError.java`, `web/GlobalExceptionHandler.java`
   - `retryable`: `true` for `CSRF_INVALID` only among the new codes.
   - `ApiError(code, message, retryAfterSeconds, @JsonInclude(JsonInclude.Include.NON_EMPTY) List<FieldError> fieldErrors)` (annotation from `com.fasterxml.jackson.annotation`), nested `record FieldError(String field, String message)`, plus a three-argument constructor passing `List.of()`.
   - Extend the `statusFor` switch.
   - Verify: `(cd backend && mvn -q -B test -Dtest=ApiErrorTest)`
 
-- [ ] T024 [P] Red: write the frontend message test in `frontend/tests/api/errorMessages.test.ts`
+- [X] T024 [P] Red: write the frontend message test in `frontend/tests/api/errorMessages.test.ts`
   - `FALLBACK_MESSAGES` has the six new codes with exactly the text listed in T022.
   - Verify: `(cd frontend && npx vitest run tests/api/errorMessages.test.ts 2>&1 | grep -E 'FAIL|Failed to')`
 
-- [ ] T025 Add the six codes to `frontend/src/types/chat.ts` and `frontend/src/api/errorMessages.ts`
+- [X] T025 Add the six codes to `frontend/src/types/chat.ts` and `frontend/src/api/errorMessages.ts`
   - Also add `export interface FieldError { field: 'email' | 'password'; message: string }` and `fieldErrors?: FieldError[]` on `ApiError`.
   - Verify: `(cd frontend && npx vitest run tests/api/errorMessages.test.ts && npx tsc --noEmit)`
 
-- [ ] T026 Red: write the pass-through test in `backend/src/test/java/ai/caramel/support/web/SecurityExceptionPassThroughTest.java`
+- [X] T026 Red: write the pass-through test in `backend/src/test/java/ai/caramel/support/web/SecurityExceptionPassThroughTest.java`
   - `new GlobalExceptionHandler().securityFailure(ex)` rethrows the same instance for an `AccessDeniedException` and a `BadCredentialsException`.
   - Verify: `(cd backend && mvn -B test -Dtest=SecurityExceptionPassThroughTest 2>&1 | grep -E 'COMPILATION ERROR|(Failures|Errors): [1-9]')`
 
-- [ ] T027 Rethrow security exceptions in `backend/src/main/java/ai/caramel/support/web/GlobalExceptionHandler.java`
+- [X] T027 Rethrow security exceptions in `backend/src/main/java/ai/caramel/support/web/GlobalExceptionHandler.java`
   - `@ExceptionHandler({AccessDeniedException.class, AuthenticationException.class}) void securityFailure(RuntimeException ex) { throw ex; }`, so the catch-all cannot turn `401` or `403` into `500`.
   - Verify: `(cd backend && mvn -q -B test -Dtest=SecurityExceptionPassThroughTest)`
 
-- [ ] T028 Create the MockMvc sign-in helper `backend/src/test/java/ai/caramel/support/AuthTestSupport.java`
+- [X] T028 Create the MockMvc sign-in helper `backend/src/test/java/ai/caramel/support/AuthTestSupport.java`
   - `static AuthenticatedUser randomUser()` (random id and email, null hash).
   - `static RequestPostProcessor signedIn(AuthenticatedUser account)` returns `request -> csrf().postProcessRequest(user(account).postProcessRequest(request))`, from `SecurityMockMvcRequestPostProcessors`.
   - Verify: `(cd backend && mvn -q -B test-compile)`
 
-- [ ] T029 Red: write the required test `UnauthenticatedChatTest` in `backend/src/test/java/ai/caramel/support/web/UnauthenticatedChatTest.java`
+- [X] T029 Red: write the required test `UnauthenticatedChatTest` in `backend/src/test/java/ai/caramel/support/web/UnauthenticatedChatTest.java`
   - `@SpringBootTest` (test API key), `@AutoConfigureMockMvc`, `@Import(TestcontainersConfiguration.class)`, `@MockitoBean ChatModel`.
   - `POST /api/chat` and `DELETE /api/chat/{id}`, each with `.with(csrf())` and without: status 401, JSON `code` = `UNAUTHENTICATED`, no `WWW-Authenticate` or `Location` header, no async started, no session created.
   - `ChatModel.stream` is never called. Messages seeded into `ChatMemory` under the id are unchanged.
   - Also 401: `GET /api/chat/{id}` and `GET /api/auth/me`; the latter sets an `XSRF-TOKEN` cookie.
   - Verify: `(cd backend && mvn -B test -Dtest=UnauthenticatedChatTest 2>&1 | grep -E '(Failures|Errors): [1-9]')`
 
-- [ ] T030 Red: write the forged-request test in `backend/src/test/java/ai/caramel/support/auth/CsrfTest.java`
+- [X] T030 Red: write the forged-request test in `backend/src/test/java/ai/caramel/support/auth/CsrfTest.java`
   - Same annotations as T029. Signed in with `.with(user(AuthTestSupport.randomUser()))`: `POST /api/chat` and `DELETE /api/chat/{id}` without a token answer 403 `CSRF_INVALID`; so does a wrong `X-XSRF-TOKEN`.
   - Anonymous `POST /api/auth/register` and `/api/auth/login` without a token answer 403 `CSRF_INVALID`.
   - Signed in with `signedIn(...)`, `DELETE` on a random id is neither 401 nor 403.
   - Verify: `(cd backend && mvn -B test -Dtest=CsrfTest 2>&1 | grep -E '(Failures|Errors): [1-9]')`
 
-- [ ] T031 Add the CSRF, context, and session beans to `backend/src/main/java/ai/caramel/support/auth/SecurityConfig.java`
+- [X] T031 Add the CSRF, context, and session beans to `backend/src/main/java/ai/caramel/support/auth/SecurityConfig.java`
   - `CookieCsrfTokenRepository csrfTokenRepository()` = `CookieCsrfTokenRepository.withHttpOnlyFalse()`.
   - `SecurityContextRepository securityContextRepository()` = `new HttpSessionSecurityContextRepository()`.
   - `SessionAuthenticationStrategy sessionAuthenticationStrategy(CookieCsrfTokenRepository)`: `CompositeSessionAuthenticationStrategy` of `ChangeSessionIdAuthenticationStrategy` and a `CsrfAuthenticationStrategy` whose request handler is an `XorCsrfTokenRequestAttributeHandler` with `setCsrfRequestAttributeName(null)` (otherwise sign-in deletes the cookie and sets no new one).
   - Verify: `(cd backend && mvn -q -B compile)`
 
-- [ ] T032 Add the security filter chain with JSON `401` and `403` to `backend/src/main/java/ai/caramel/support/auth/SecurityConfig.java`
+- [X] T032 Add the security filter chain with JSON `401` and `403` to `backend/src/main/java/ai/caramel/support/auth/SecurityConfig.java`
   - Add `@EnableWebSecurity` and a `SecurityFilterChain` bean:
     - `csrf(c -> c.spa().csrfTokenRepository(repository))`.
     - Permit dispatcher types `ASYNC` and `ERROR`; permit `POST /api/auth/register` and `POST /api/auth/login`; `anyRequest().authenticated()`.
@@ -213,12 +213,12 @@ Checkpoint: cd frontend && npm test && npx tsc --noEmit
   - In `backend/src/main/resources/application.properties` add `logging.level.org.springframework.security=WARN`.
   - Verify: `(cd backend && mvn -q -B test -Dtest='UnauthenticatedChatTest,CsrfTest')`
 
-- [ ] T033 Create a temporary real-session helper in `backend/src/test/java/ai/caramel/support/TestSessionConfiguration.java` (T045 deletes it)
+- [X] T033 Create a temporary real-session helper in `backend/src/test/java/ai/caramel/support/TestSessionConfiguration.java` (T045 deletes it)
   - `@TestConfiguration(proxyBeanMethods = false)` with: an `@Order(0)` `SecurityFilterChain` using `securityMatcher("/test-support/**")`, CSRF disabled, permit all; and a `@Bean` of a nested static `@RestController`.
   - Its `POST /test-support/session` builds a random `AuthenticatedUser`, creates a `SecurityContext` with `UsernamePasswordAuthenticationToken.authenticated(user, null, user.getAuthorities())`, and saves it with the `SecurityContextRepository`.
   - Verify: `(cd backend && mvn -q -B test-compile)`
 
-- [ ] T034 Make every existing controller test authenticate, in `backend/src/test/java/ai/caramel/support/web/`
+- [X] T034 Make every existing controller test authenticate, in `backend/src/test/java/ai/caramel/support/web/`
   - `ChatControllerStreamTest`: add `@Import(SecurityConfig.class)` and `@MockitoBean UserRepository`; add `.with(signedIn(USER))` (a constant `AuthTestSupport.randomUser()`) to every request.
   - `ClearConversationTest`, `ConversationBusyTest`, `ApiKeyLeakTest`: add `.with(signedIn(USER))` to every `post` and `delete`, using one fixed `USER` per test class.
   - `StreamingFlushTest`: add `TestSessionConfiguration` to `@Import`. Before each chat call: `GET /api/auth/me` (JDK `HttpClient`) to get the `XSRF-TOKEN` cookie, `POST /test-support/session` to get `JSESSIONID`; send both cookies and the `X-XSRF-TOKEN` header. Replace the constant `CONVERSATION` with a random UUID per call.

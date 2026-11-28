@@ -6,13 +6,28 @@ export type ChatErrorCode =
   | 'PROVIDER_UNAVAILABLE'
   | 'PROVIDER_RATE_LIMITED'
   | 'TIMEOUT'
-  | 'INTERNAL_ERROR';
+  | 'INTERNAL_ERROR'
+  // Sign-in, sign-up, and conversation ownership.
+  | 'UNAUTHENTICATED'
+  | 'INVALID_CREDENTIALS'
+  | 'EMAIL_UNAVAILABLE'
+  | 'WEAK_PASSWORD'
+  | 'CSRF_INVALID'
+  | 'CONVERSATION_NOT_FOUND';
+
+/** One refused input field and why. */
+export interface FieldError {
+  field: 'email' | 'password';
+  message: string;
+}
 
 /** JSON body for failures that happen before a stream starts. */
 export interface ApiError {
   code: ChatErrorCode;
   message: string;
   retryAfterSeconds?: number;
+  /** Sent only by the sign-in and sign-up endpoints, and only when a field was refused. */
+  fieldErrors?: FieldError[];
 }
 
 /** Events decoded from the SSE stream (contracts/sse-events.md). */
