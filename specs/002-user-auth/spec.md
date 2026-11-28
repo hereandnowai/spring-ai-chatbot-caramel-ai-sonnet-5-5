@@ -51,6 +51,10 @@ Decided during planning (2026-11-28). No one was available to answer questions.
 - Q: A tab cannot tell a session that expired from one ended by sign-out in another tab. What does it do on its next request? → A: It treats both as expiry (FR-015): nothing is sent, the sign-in screen is shown, and the conversation stays hidden. The same user signing in sees it again; a different user gets a new chat (FR-037).
 - Q: Are two conversation identifiers that differ only in letter case the same identifier? → A: Yes. Otherwise another user could change the case of an identifier and be accepted instead of refused as "not found" (FR-017).
 
+Decided during task generation (2026-11-28). No one was available to answer questions.
+
+- Q: What does a tab do when the account check before sending, retrying, or starting a new chat cannot reach the service, or fails for a reason other than "not signed in"? → A: Nothing is sent or cleared, the unsent text is kept, and an error asks the user to try again, because FR-037 cannot be met without the check. Before sign-out, the same failure is shown as "sign-out did not complete".
+
 ## User Scenarios & Testing *(mandatory)*
 
 ### User Story 1 - Create an Account and Start Chatting (Priority: P1)

@@ -1,372 +1,828 @@
+Mark each task [X] immediately after its Verify command passes. Never mark a task without running its Verify command.
+
 # Tasks: User Authentication for the Caramel AI Tech Support Chat
 
-**Input**: [plan.md](plan.md), with [spec.md](spec.md), [research.md](research.md), [data-model.md](data-model.md), [contracts/](contracts/), and [quickstart.md](quickstart.md)
+**Input**: [plan.md](plan.md), [spec.md](spec.md), [research.md](research.md), [data-model.md](data-model.md), [contracts/](contracts/), [quickstart.md](quickstart.md)
 
-**Prerequisites**: plan.md (required), spec.md (user stories), research.md, data-model.md, contracts/, quickstart.md
+**Tests**: Required. For every behavior the test task comes first and the code task follows it.
 
-**Tests**: Included. Constitution VI requires automated tests before merge, and plan.md and research A-19 name the test classes. In every phase, write the test first and confirm it fails before the code it covers.
+## How to work through this list
 
-**Organization**: Tasks are grouped by user story, with priorities taken from spec.md. Phase 1 is the gate and dependencies, Phase 2 is the foundation, and Phase 9 is polish. Paths are repository-relative. Backend main code is under `backend/src/main/java/ai/caramel/support/`, and backend tests are under `backend/src/test/java/ai/caramel/support/`.
+- Do the tasks in ID order. Tasks marked `[P]` touch separate files and may be done in any order next to their neighbours.
+- Run every Verify command from the repository root. The parentheses in `(cd backend && ...)` keep your shell in the root.
+- Backend tests need a running Docker engine. In a Checkpoint line, `(Docker running)` is a reminder, not part of the command.
+- **Red tasks** write a test before the code exists. Their Verify command succeeds when the new test fails. Read the output: the failure must come from the missing behaviour, not from a typo, a stopped Docker engine, or an unrelated test.
+- All Java test files compile together. After a red task that names a missing class, go straight to the next tasks until it compiles again.
+- Never remove, skip, or weaken an existing test. Change one only where a task says so.
+- Keep `ChatService` as the only memory writer (no memory advisor), and keep `subscribeOn(boundedElastic)` directly after `chatResponse()`. Do not change SSE event names or data.
+- Do not write the words `localStorage` or `sessionStorage` anywhere under `frontend/src/`, not even in a comment. Do not add `rehype-raw` or `dangerouslySetInnerHTML`.
+- Never print or log `GOOGLE_API_KEY`, a password, a session ID, or a CSRF token.
+- Do not run `git commit` or `git push`. Never stop or remove a process, container, volume, or port that you did not start.
 
 ## Format
 
-`- [ ] T### [P?] [US#?] Description with file path`
-
-- `[P]`: can run in parallel (different files, no dependency on an unfinished task).
-- `[US#]`: user story label. Used only in Phases 3 to 8.
-- Constraints quoted from [data-model.md](data-model.md) are kept verbatim in the task text.
+`- [ ] T### [P?] [US#?] Description in path`, then detail lines, then `Verify:`.
 
 ---
 
-## Phase 1: Setup and gate
+## Phase 1: Setup
 
-**Purpose**: Record the decisions the constitution requires before code, and make the new dependencies resolve. T001 blocks every task after it.
+**Purpose**: Record the decisions, add the database, and get the existing 001 and 003 tests passing on Testcontainers. No security code and no security dependency in this phase.
 
-- [ ] T001 Record the store decision (H2 file for development, PostgreSQL for production, JDBC; research A-9) and the contract changes in section 9 of `002-prd-user-auth.md`, citing `contracts/auth-api.openapi.yaml` and `contracts/chat-api-auth-changes.md`. Constitution V and VI require this before any code. This task blocks all tasks below.
-- [ ] T002 Add to `backend/pom.xml`: `spring-boot-starter-security`, `spring-boot-starter-jdbc`, `h2` (runtime), the PostgreSQL JDBC driver (runtime), `org.bouncycastle:bcprov-jdk18on`, and `spring-security-test` (test scope). Do not add `spring-boot-starter-mail` here; it belongs to T102. Depends on T001.
-- [ ] T003 Run `mvn -q -B -DskipTests package` in `backend/` and confirm the new artifacts resolve. Record the Boot 4 class and package names that research A-2 marks Unverified (for example, `UserDetailsServiceAutoConfiguration`) in `specs/002-user-auth/research.md`. Depends on T002.
-- [ ] T004 [P] Add `backend/data/` to `.gitignore` (the development database file, plan Structure). Depends on T001.
-- [ ] T005 [P] Add placeholders to `.env.example`: `AUTH_DB_URL`, `AUTH_DB_USER`, `AUTH_DB_PASSWORD` (blank means embedded H2), and `SESSION_COOKIE_SECURE=true` with a comment that `false` is for local HTTP only (quickstart step 1, research A-8). No real values. Depends on T001.
-- [ ] T006 Run the baseline before any change: `cd backend && mvn -q -B test`, `cd frontend && npm test`, and `cd frontend && npx tsc --noEmit`. All must pass. Record the result in `specs/002-user-auth/research.md`. Depends on T001.
+- [ ] T001 Record the auth decisions in sections 13 and 8 of `002-prd-user-auth.md` (gate: nothing else starts before this)
+  - Section 13: keep the heading `## 13. Open Questions` and all nine bullets. End each bullet with `**Decided (2026-11-28):** ...`:
+    1. User store: PostgreSQL 17 in every environment; production host still open.
+    2. Session mechanism: server-side session cookie; no JWT.
+    3. Open registration: anyone can sign up.
+    4. Email verification: not in the MVP; the baseline is 5 sign-ups per hour per client address; revisit with CAPTCHA before public deployment.
+    5. Password reset: deferred.
+    6. Anonymous trial: none; sign-in is required.
+    7. Session lifetime: 8 hours idle, 7 days absolute.
+    8. Conversation ownership on restart: lost with chat memory; accepted.
+    9. Social login: does not shape the user model now.
+  - Section 8: replace the embedded-database and JPA recommendation in the "User store" bullet with: PostgreSQL 17, accessed through `JdbcClient`, schema by Flyway, development database from `compose.yaml`.
+  - Verify: `test "$(grep -c 'Decided (2026-11-28)' 002-prd-user-auth.md)" -eq 9 && grep -q 'Flyway' 002-prd-user-auth.md && grep -q 'compose.yaml' 002-prd-user-auth.md && ! grep -q 'embedded file-backed database' 002-prd-user-auth.md`
 
-**Checkpoint**: The PRD is updated, dependencies resolve, and the baseline is green.
+- [ ] T002 Bring the rest of the PRD in line before any code in sections 5, 6, 7, 9, and 12 of `002-prd-user-auth.md`
+  - Sections 5 and 6: move password reset to out of scope (deferred).
+  - Sections 6 and 7: sign-up is limited to 5 per hour per client address and 5 per hour per email address; sign-in to 10 per minute per client address, plus a growing delay after 5 failures for one email.
+  - Section 9: delete both password-reset rows. Add: `GET /api/chat/{conversationId}` needs a session and always answers `404`; `DELETE` of an unknown identifier answers `404`; a caller with no session gets `401` even without a CSRF token. Replace "problem-detail style" with the `ApiError` body and list the status and code table from `specs/002-user-auth/contracts/chat-api-auth-changes.md` and `auth-api.openapi.yaml`, including `CONVERSATION_NOT_FOUND`.
+  - Section 12: mark the email delivery risk as deferred.
+  - Verify: `! grep -q '/api/auth/password-reset' 002-prd-user-auth.md && grep -q 'CONVERSATION_NOT_FOUND' 002-prd-user-auth.md && grep -q '5 per hour' 002-prd-user-auth.md`
+
+- [ ] T003 [P] Create the development database file `compose.yaml`
+  - One service `postgres`, image `pgvector/pgvector:pg17`, ports `"127.0.0.1:5432:5432"`, named volume `pgdata` mounted at `/var/lib/postgresql/data`.
+  - Environment: `POSTGRES_DB: caramel`, `POSTGRES_USER: ${DB_USERNAME:-caramel}`, `POSTGRES_PASSWORD: ${DB_PASSWORD:?set DB_PASSWORD in .env}`.
+  - Healthcheck: `["CMD-SHELL", "pg_isready -U $${POSTGRES_USER} -d $${POSTGRES_DB}"]` with an interval and retries.
+  - No `org.springframework.boot.service-connection` label.
+  - Verify: `DB_PASSWORD=verify-only docker compose config -q && grep -q 'pgvector/pgvector:pg17' compose.yaml`
+
+- [ ] T004 [P] Add database and cookie placeholders to `.env.example`
+  - Keep the `GOOGLE_API_KEY=` line. Add `DB_USERNAME=caramel` and `DB_PASSWORD=your-local-db-password`.
+  - Add commented lines `# DB_URL=jdbc:postgresql://localhost:5432/caramel` (a blank `DB_URL=` would override the default) and `# SESSION_COOKIE_SECURE=false` with a comment: unset means `true`; set `false` only for local HTTP.
+  - Do not edit `.env`.
+  - Verify: `test "$(grep -cE '^(# )?(DB_URL|DB_USERNAME|DB_PASSWORD|SESSION_COOKIE_SECURE)=' .env.example)" -eq 4 && ! grep -q '^DB_URL=' .env.example`
+
+- [ ] T005 Add the database and Testcontainers dependencies to `backend/pom.xml`
+  - No version on managed artifacts. Compile: `spring-boot-starter-jdbc`, `spring-boot-starter-flyway`, `org.flywaydb:flyway-database-postgresql`, `org.bouncycastle:bcprov-jdk18on` (version `${bouncycastle.version}`, property set to `1.87`). Runtime: `org.postgresql:postgresql`. Optional: `spring-boot-docker-compose`. Test: `spring-boot-testcontainers`, `org.testcontainers:testcontainers-postgresql`, `org.testcontainers:testcontainers-junit-jupiter`.
+  - Never declare `flyway-core`. Do **not** add any security starter yet (T015 does).
+  - Verify: `grep -q 'testcontainers-postgresql' backend/pom.xml && ! grep -q 'spring-boot-starter-security' backend/pom.xml && (cd backend && mvn -q -B test-compile)`
+
+- [ ] T006 Red: add a datasource settings test in `backend/src/test/java/ai/caramel/support/config/ApplicationPropertiesTest.java`
+  - New method asserting these raw values: `spring.datasource.url` = `${DB_URL:jdbc:postgresql://localhost:5432/caramel}`, `spring.datasource.username` = `${DB_USERNAME:caramel}`, `spring.datasource.password` = `${DB_PASSWORD:}`, `spring.datasource.hikari.connection-timeout` = `5000`, `spring.sql.init.mode` = `never`, `spring.docker.compose.lifecycle-management` = `start-only`, `spring.docker.compose.file` = `../compose.yaml`.
+  - Verify: `(cd backend && mvn -B test -Dtest=ApplicationPropertiesTest 2>&1 | grep -E '(Failures|Errors): [1-9]')`
+
+- [ ] T007 Add the seven datasource, Flyway-only, and Compose settings from T006 to `backend/src/main/resources/application.properties`
+  - Add them under a new `# --- Database` comment block.
+  - Verify: `(cd backend && mvn -q -B test -Dtest=ApplicationPropertiesTest)`
+
+- [ ] T008 Create the shared test database in `backend/src/test/java/ai/caramel/support/TestcontainersConfiguration.java`
+  - `@TestConfiguration(proxyBeanMethods = false) public class TestcontainersConfiguration`.
+  - One `private static final org.testcontainers.postgresql.PostgreSQLContainer` (not the old `org.testcontainers.containers` class, and it takes no type argument), built from `DockerImageName.parse("pgvector/pgvector:pg17").asCompatibleSubstituteFor("postgres")`, as an anonymous subclass whose `stop()` does nothing (it is shared across test contexts), with `withCommand("postgres", "-c", "max_connections=300")`.
+  - One `@Bean @ServiceConnection` method returns it.
+  - Verify: `(cd backend && mvn -q -B test-compile)`
+
+- [ ] T009 Use the test database in the six full-context tests under `backend/src/test/java/ai/caramel/support/`
+  - Add `@Import(TestcontainersConfiguration.class)` to `chat/ConversationIsolationTest`, `chat/MemoryWindowTest`, `web/ClearConversationTest`, `web/ConversationBusyTest`, `web/StreamingFlushTest`, `web/ApiKeyLeakTest`. Change nothing else.
+  - Verify: `(cd backend && mvn -q -B test)`
+
+- [ ] T010 Use the test database in the three live tests under `backend/src/test/java/ai/caramel/support/live/`
+  - Add the same import to `ProviderSmokeIT`, `ThinkingSmokeIT`, `GuardrailEvalIT`. Change nothing else. Do not run `GuardrailEvalIT` here (over 10 minutes).
+  - `GOOGLE_API_KEY` is already exported. If the provider answers 429 or 503, wait and run again.
+  - Verify: `grep -q 'TestcontainersConfiguration.class' backend/src/test/java/ai/caramel/support/live/GuardrailEvalIT.java && (cd backend && mvn -B test -Dtest='ProviderSmokeIT,ThinkingSmokeIT')`
+
+Checkpoint: cd backend && mvn -q -B test (Docker running)
+
+Checkpoint: cd frontend && npm test && npx tsc --noEmit
 
 ---
 
 ## Phase 2: Foundational (blocks all user stories)
 
-**Purpose**: Schema, password handling, the security filter chain, JSON errors, CSRF, and test support. Nothing in Phases 3 to 8 can start before this phase is complete.
+**Purpose**: Users table, repository, password encoder, error codes, and the security filter chain with JSON `401` and CSRF. After this phase the browser app cannot chat until Phase 3. That is expected.
 
-### Schema, configuration, and shared types
+- [ ] T011 Red: write the schema test in `backend/src/test/java/ai/caramel/support/auth/UsersSchemaTest.java`
+  - `@SpringBootTest(properties = "spring.ai.google.genai.api-key=test-key-not-real")`, `@Import(TestcontainersConfiguration.class)`, use `JdbcClient`.
+  - Assert table `users` has columns `id` (uuid), `email` (varchar 254, not null), `password_hash` (text, not null), `created_at` (timestamptz, not null, filled by default), and that inserting `x@example.com` then `X@example.com` (random local part) throws `DuplicateKeyException`.
+  - Verify: `(cd backend && mvn -B test -Dtest=UsersSchemaTest 2>&1 | grep -E '(Failures|Errors): [1-9]')`
 
-- [ ] T007 [P] Create `backend/src/main/resources/schema.sql` with `CREATE TABLE IF NOT EXISTS users`. Columns, per data-model.md: `id` UUID primary key, "Generated by the server at sign-up (random, not sequential)"; `email` "text, max 254", unique, "Stored trimmed and lowercased"; `password_hash` for the delegating-encoder output (data-model says "text"; use VARCHAR(255) and note the choice in data-model.md); `created_at` timestamp with time zone, "Set at sign-up".
-- [ ] T008 Update `backend/src/main/resources/application.properties`: H2 file datasource `jdbc:h2:file:./data/support;MODE=PostgreSQL`, overridable by `AUTH_DB_URL`, `AUTH_DB_USER`, and `AUTH_DB_PASSWORD`; `server.servlet.session.timeout=8h`; `server.servlet.session.cookie.http-only=true`, `same-site=lax`, `secure=${SESSION_COOKIE_SECURE:true}`; `logging.level.org.springframework.security=WARN`; SQL initialization runs `schema.sql`. Tests use in-memory H2 through test properties. Depends on T007.
-- [ ] T009 [P] Create `backend/src/main/java/ai/caramel/support/config/AuthProperties.java` (`@ConfigurationProperties("support.auth")`) with: session idle 8h, absolute 7 days (FR-011); sign-in 10 per minute per address; sign-up 5 per hour per address; reset request 5 per hour per address; login throttle threshold 5 failures in 15 minutes, base delay 30 seconds, cap 15 minutes (research A-11, A-12). Register it the same way `SupportProperties` is registered.
-- [ ] T010 [P] Create `backend/src/main/java/ai/caramel/support/auth/AuthErrorCode.java` (`UNAUTHENTICATED`, `CSRF_INVALID`, `INVALID_CREDENTIALS`, `VALIDATION_FAILED`, `EMAIL_UNAVAILABLE`, `RATE_LIMITED`, `RESET_TOKEN_INVALID`, `INTERNAL_ERROR`) and `AuthApiError.java` (`code`, `message`, `retryAfterSeconds` for `RATE_LIMITED`, `fieldErrors` for `VALIDATION_FAILED`). The message is fixed text and never contains a password, token, or session value (contracts/auth-api.openapi.yaml, schema `AuthApiError`).
+- [ ] T012 Create the Flyway migration `backend/src/main/resources/db/migration/V1__create_users.sql`
+  - `id uuid primary key`; `email varchar(254) not null` ("Stored trimmed and lower-cased"); `password_hash text not null`; `created_at timestamptz not null default now()`; "a unique index on `lower(email)`". No other columns.
+  - Verify: `(cd backend && mvn -q -B test -Dtest=UsersSchemaTest)`
 
-### Email and password rules
+- [ ] T013 Red: write the repository test in `backend/src/test/java/ai/caramel/support/auth/UserRepositoryTest.java`
+  - Same annotations as T011; random email per test. API under test: `void insert(UUID id, String email, String passwordHash)`, `Optional<UserRepository.StoredUser> findByEmail(String email)`, record `StoredUser(UUID id, String email, String passwordHash)`.
+  - Cases: insert then find; find with upper-case input succeeds; unknown email is empty; second insert differing only in case throws `DuplicateKeyException`; `StoredUser.toString()` contains neither hash nor email.
+  - Verify: `(cd backend && mvn -B test -Dtest=UserRepositoryTest 2>&1 | grep -E 'COMPILATION ERROR|(Failures|Errors): [1-9]')`
 
-- [ ] T011 [P] Create `backend/src/main/java/ai/caramel/support/auth/EmailAddress.java` and `backend/src/test/java/ai/caramel/support/auth/EmailAddressTest.java`. Rules: trim, lowercase, not blank, "max 254", "Must be a well-formed address (FR-002)". Tests: `Ana@Example.com` equals `ana@example.com`; blank is refused; 255 characters are refused; a malformed address is refused.
-- [ ] T012 [P] Create `backend/src/main/java/ai/caramel/support/auth/PasswordPolicy.java` and `backend/src/test/java/ai/caramel/support/auth/PasswordPolicyTest.java`. Rules: Unicode NFKC normalization; length in code points, "12 to 128 code points"; no composition rules; common-password check, case-insensitive, against `auth/common-passwords.txt`, loaded once at startup. Tests: 11 characters refused; 12 and 128 accepted; 129 refused with a message that states the maximum length; a listed password refused in any letter case; NFKC-equal inputs are treated the same.
-- [ ] T013 [P] Create `backend/src/main/resources/auth/common-passwords.txt`. Contains only entries of 12 characters or more (research A-4). The file header records the source and its licence. The source must allow redistribution; pick one and record it in research A-4 (the source is currently Unverified).
-- [ ] T014 Create `backend/src/main/java/ai/caramel/support/config/PasswordEncoderConfig.java`: a `DelegatingPasswordEncoder` whose default is `Argon2PasswordEncoder.defaultsForSpringSecurity_v5_8()` (research A-3). Test `backend/src/test/java/ai/caramel/support/auth/PasswordEncoderTest.java`: a 128-character password round-trips, and a password that differs only in its last character is refused (quickstart step 2). Also time one hash. If it exceeds about 250 ms, lower the memory setting and record the figure in research A-3. Depends on T002, T003.
+- [ ] T014 Create `backend/src/main/java/ai/caramel/support/auth/UserRepository.java`
+  - `@Repository`, `JdbcClient`, parameterized SQL only. Find "compares `lower(email)` with the lower-cased input" (`Locale.ROOT`). Let `DuplicateKeyException` propagate.
+  - `StoredUser` overrides `toString` to print the id only.
+  - Verify: `(cd backend && mvn -q -B test -Dtest=UserRepositoryTest)`
 
-### Persistence and user identity
+- [ ] T015 Add the two security starters to `backend/pom.xml`
+  - `spring-boot-starter-security` (compile) and `spring-boot-starter-security-test` (test). No versions. Existing controller tests fail until T034; that is expected.
+  - Verify: `grep -q 'spring-boot-starter-security-test' backend/pom.xml && (cd backend && mvn -q -B test-compile)`
 
-- [ ] T015 Create `backend/src/main/java/ai/caramel/support/auth/User.java` (record: `id`, `email`, `passwordHash`, `createdAt`) and `backend/src/main/java/ai/caramel/support/auth/UserRepository.java` (`JdbcClient`: `findByEmail`, `insert`). A unique-constraint violation returns a "duplicate" result, not a raw SQL exception. Test `backend/src/test/java/ai/caramel/support/auth/UserRepositoryTest.java`: the stored `password_hash` is not the plaintext and starts with the encoder prefix (Constitution VI, "password stored as a hash only"); the email is stored lowercase; `Ana@Example.com` and `ana@example.com` collide. Depends on T007, T011.
-- [ ] T016 Create `backend/src/main/java/ai/caramel/support/auth/AuthenticatedUser.java` (record: `id`, `email`; the principal) and `backend/src/main/java/ai/caramel/support/auth/JdbcUserDetailsService.java` (implements `UserDetailsService` on `UserRepository`). This bean replaces Boot's generated default user (research A-15). Depends on T015.
-- [ ] T017 Create `backend/src/test/java/ai/caramel/support/auth/GeneratedPasswordLogTest.java`. It fails if the startup log contains "Using generated security password" (research A-15, Constitution II). Depends on T016.
+- [ ] T016 Red: write the encoder test in `backend/src/test/java/ai/caramel/support/auth/PasswordEncoderTest.java`
+  - Plain unit test using `new SecurityConfig().passwordEncoder()`.
+  - Cases: encoding starts with `{argon2@SpringSecurity_v5_8}$argon2id$`; a 128-character password matches; the same password with a different last character does not; encoding twice gives different values. Print the duration of one encode in milliseconds.
+  - Verify: `(cd backend && mvn -B test -Dtest=PasswordEncoderTest 2>&1 | grep -E 'COMPILATION ERROR|(Failures|Errors): [1-9]')`
 
-### Security filter chain and JSON errors
+- [ ] T017 Create `backend/src/main/java/ai/caramel/support/auth/SecurityConfig.java` with only the `PasswordEncoder` bean
+  - `@Configuration(proxyBeanMethods = false) public class SecurityConfig`. Never add a constructor; later tasks take dependencies as `@Bean` method parameters.
+  - `@Bean PasswordEncoder passwordEncoder()`: a `DelegatingPasswordEncoder` with id `argon2@SpringSecurity_v5_8` mapped to `Argon2PasswordEncoder.defaultsForSpringSecurity_v5_8()`. Do not use `PasswordEncoderFactories` (it encodes with bcrypt).
+  - Verify: `(cd backend && mvn -q -B test -Dtest=PasswordEncoderTest)`
 
-- [ ] T018 [P] Create `backend/src/main/java/ai/caramel/support/auth/JsonAuthenticationEntryPoint.java`: returns `401` with JSON `{ "code": "UNAUTHENTICATED", "message": ... }` and no `WWW-Authenticate` header, so a browser never shows its own login dialog (research A-13).
-- [ ] T019 [P] Create `backend/src/main/java/ai/caramel/support/auth/JsonAccessDeniedHandler.java`: returns `403` with JSON `{ "code": "CSRF_INVALID", "message": ... }` (research A-13).
-- [ ] T020 Create `backend/src/main/java/ai/caramel/support/config/CsrfCookieFilter.java`: sets the `XSRF-TOKEN` cookie on every response. This cookie is not the session credential, so scripts may read it (research A-5). Depends on T002.
-- [ ] T021 Create `backend/src/main/java/ai/caramel/support/config/SecurityConfig.java`. Filter chain rules: `register`, `login`, and the two password-reset paths are public; every other `/api/**` path requires authentication, returning `401` through T018. CSRF uses `CookieCsrfTokenRepository.withHttpOnlyFalse()` with the single-page-app request handler, checked on `POST` and `DELETE`, returning `403` through T019. The authentication provider is a `DaoAuthenticationProvider` on `JdbcUserDetailsService` with the encoder from T014. Depends on T014, T016, T018, T019, T020.
-- [ ] T022 Update `backend/src/main/java/ai/caramel/support/web/GlobalExceptionHandler.java` to re-throw `AccessDeniedException` and `AuthenticationException`, so the existing `Exception` catch-all cannot turn a `401` or `403` into a `500` (research A-13). Depends on T021.
-- [ ] T023 Create `backend/src/test/java/ai/caramel/support/AuthTestSupport.java`: a helper that signs a request in as a given user (security request post-processor) and adds the CSRF token (plan Structure; research A-19). Depends on T021.
-- [ ] T024 Create `backend/src/test/java/ai/caramel/support/auth/CsrfTest.java`. `POST` and `DELETE` to a chat endpoint without `X-XSRF-TOKEN` return `403` with `CSRF_INVALID`. With a valid token, the response is not `403`. Depends on T021, T023.
-- [ ] T025 Update existing backend tests so they sign in and send a CSRF token through `AuthTestSupport`, so they pass on the new chain. Chat service signatures do not change in this phase. Files: `backend/src/test/java/ai/caramel/support/web/ChatControllerStreamTest.java`, `web/ClearConversationTest.java`, `web/ConversationBusyTest.java`, `web/StreamingFlushTest.java`, `web/ApiKeyLeakTest.java`, and `web/RateLimitFilterTest.java`. Depends on T021, T023.
+- [ ] T018 Red: write the principal test in `backend/src/test/java/ai/caramel/support/auth/AuthenticatedUserTest.java`
+  - API: `new AuthenticatedUser(UUID id, String email, String passwordHash)`, `id()`, `email()`.
+  - Cases: it is a `UserDetails` and `CredentialsContainer`; `getUsername()` is the email; no authorities; `eraseCredentials()` makes `getPassword()` null; `toString()` has neither hash nor email; it is `Serializable`.
+  - Verify: `(cd backend && mvn -B test -Dtest=AuthenticatedUserTest 2>&1 | grep -E 'COMPILATION ERROR|(Failures|Errors): [1-9]')`
 
-### Frontend foundation
+- [ ] T019 Create `backend/src/main/java/ai/caramel/support/auth/AuthenticatedUser.java`
+  - A final class (not a record, because the hash is erased) matching T018. `equals` and `hashCode` use `id`.
+  - Verify: `(cd backend && mvn -q -B test -Dtest=AuthenticatedUserTest)`
 
-- [ ] T026 [P] Create `frontend/src/auth/apiFetch.ts`: one helper for every API call. It sends cookies, reads the `XSRF-TOKEN` cookie at request time (never cached), and sends `X-XSRF-TOKEN` on `POST` and `DELETE`. On `403`, it calls `GET /api/auth/me` once and retries once before any bytes are streamed (research A-5). It reports `401` to a callback. It never stores the token.
-- [ ] T027 [P] Create `frontend/tests/auth/apiFetch.test.ts`. Tests: the header is sent on `POST` and `DELETE` and not on `GET`; a `403` triggers one `me` call and one retry; a `401` is reported to the callback; no `localStorage` or `sessionStorage` use.
-- [ ] T028 Update `frontend/src/api/chatClient.ts` to use `apiFetch` from T026. Existing tests in `frontend/tests/api/` and `frontend/tests/hooks/` must still pass. Depends on T026.
-- [ ] T029 Update `frontend/src/api/errorMessages.ts`: add the fixed message for `CSRF_INVALID`, "Something went wrong with your request. Please try again." (contracts/chat-api-auth-changes.md).
+- [ ] T020 Red: write the user lookup test in `backend/src/test/java/ai/caramel/support/auth/UserLookupTest.java`
+  - Unit test with a Mockito `UserRepository`: `new SecurityConfig().userDetailsService(repository)` returns an `AuthenticatedUser` for a known email and throws `UsernameNotFoundException` for an unknown one.
+  - Verify: `(cd backend && mvn -B test -Dtest=UserLookupTest 2>&1 | grep -E 'COMPILATION ERROR|(Failures|Errors): [1-9]')`
 
-**Checkpoint**: `mvn -q -B test` and `npm test` pass. An unauthenticated call to a chat endpoint returns `401`, and a state-changing call without a CSRF token returns `403`.
+- [ ] T021 Add the `UserDetailsService` and `AuthenticationManager` beans to `backend/src/main/java/ai/caramel/support/auth/SecurityConfig.java`
+  - `UserDetailsService userDetailsService(UserRepository)` returns a new `AuthenticatedUser` per call. This bean also stops Boot creating a generated default user.
+  - `AuthenticationManager authenticationManager(UserDetailsService, PasswordEncoder)`: a `ProviderManager` over `new DaoAuthenticationProvider(userDetailsService)` with the encoder set.
+  - Verify: `(cd backend && mvn -q -B test -Dtest=UserLookupTest)`
+
+- [ ] T022 Red: write the error code test in `backend/src/test/java/ai/caramel/support/web/ApiErrorTest.java`
+  - Assert these `ChatErrorCode` messages, and `GlobalExceptionHandler.statusFor`: `UNAUTHENTICATED` 401 "Your session has expired. Please sign in again."; `INVALID_CREDENTIALS` 401 "Email or password is incorrect"; `EMAIL_UNAVAILABLE` 409 "We couldn't create an account with this email. If you already have one, sign in, or contact support to reset your password."; `WEAK_PASSWORD` 400 "Choose a different password."; `CSRF_INVALID` 403 "Something went wrong with your request. Please try again."; `CONVERSATION_NOT_FOUND` 404 "This conversation is no longer available. Please start a new chat."
+  - With `tools.jackson.databind.ObjectMapper`: `ApiError.of(ChatErrorCode.TIMEOUT)` has no `fieldErrors` key and still has `retryAfterSeconds`; `new ApiError(code, message, null, List.of(new ApiError.FieldError("password", "x")))` includes it.
+  - Verify: `(cd backend && mvn -B test -Dtest=ApiErrorTest 2>&1 | grep -E 'COMPILATION ERROR|(Failures|Errors): [1-9]')`
+
+- [ ] T023 Add the six codes and `fieldErrors` in `backend/src/main/java/ai/caramel/support/chat/ChatErrorCode.java`, `web/ApiError.java`, `web/GlobalExceptionHandler.java`
+  - `retryable`: `true` for `CSRF_INVALID` only among the new codes.
+  - `ApiError(code, message, retryAfterSeconds, @JsonInclude(JsonInclude.Include.NON_EMPTY) List<FieldError> fieldErrors)` (annotation from `com.fasterxml.jackson.annotation`), nested `record FieldError(String field, String message)`, plus a three-argument constructor passing `List.of()`.
+  - Extend the `statusFor` switch.
+  - Verify: `(cd backend && mvn -q -B test -Dtest=ApiErrorTest)`
+
+- [ ] T024 [P] Red: write the frontend message test in `frontend/tests/api/errorMessages.test.ts`
+  - `FALLBACK_MESSAGES` has the six new codes with exactly the text listed in T022.
+  - Verify: `(cd frontend && npx vitest run tests/api/errorMessages.test.ts 2>&1 | grep -E 'FAIL|Failed to')`
+
+- [ ] T025 Add the six codes to `frontend/src/types/chat.ts` and `frontend/src/api/errorMessages.ts`
+  - Also add `export interface FieldError { field: 'email' | 'password'; message: string }` and `fieldErrors?: FieldError[]` on `ApiError`.
+  - Verify: `(cd frontend && npx vitest run tests/api/errorMessages.test.ts && npx tsc --noEmit)`
+
+- [ ] T026 Red: write the pass-through test in `backend/src/test/java/ai/caramel/support/web/SecurityExceptionPassThroughTest.java`
+  - `new GlobalExceptionHandler().securityFailure(ex)` rethrows the same instance for an `AccessDeniedException` and a `BadCredentialsException`.
+  - Verify: `(cd backend && mvn -B test -Dtest=SecurityExceptionPassThroughTest 2>&1 | grep -E 'COMPILATION ERROR|(Failures|Errors): [1-9]')`
+
+- [ ] T027 Rethrow security exceptions in `backend/src/main/java/ai/caramel/support/web/GlobalExceptionHandler.java`
+  - `@ExceptionHandler({AccessDeniedException.class, AuthenticationException.class}) void securityFailure(RuntimeException ex) { throw ex; }`, so the catch-all cannot turn `401` or `403` into `500`.
+  - Verify: `(cd backend && mvn -q -B test -Dtest=SecurityExceptionPassThroughTest)`
+
+- [ ] T028 Create the MockMvc sign-in helper `backend/src/test/java/ai/caramel/support/AuthTestSupport.java`
+  - `static AuthenticatedUser randomUser()` (random id and email, null hash).
+  - `static RequestPostProcessor signedIn(AuthenticatedUser account)` returns `request -> csrf().postProcessRequest(user(account).postProcessRequest(request))`, from `SecurityMockMvcRequestPostProcessors`.
+  - Verify: `(cd backend && mvn -q -B test-compile)`
+
+- [ ] T029 Red: write the required test `UnauthenticatedChatTest` in `backend/src/test/java/ai/caramel/support/web/UnauthenticatedChatTest.java`
+  - `@SpringBootTest` (test API key), `@AutoConfigureMockMvc`, `@Import(TestcontainersConfiguration.class)`, `@MockitoBean ChatModel`.
+  - `POST /api/chat` and `DELETE /api/chat/{id}`, each with `.with(csrf())` and without: status 401, JSON `code` = `UNAUTHENTICATED`, no `WWW-Authenticate` or `Location` header, no async started, no session created.
+  - `ChatModel.stream` is never called. Messages seeded into `ChatMemory` under the id are unchanged.
+  - Also 401: `GET /api/chat/{id}` and `GET /api/auth/me`; the latter sets an `XSRF-TOKEN` cookie.
+  - Verify: `(cd backend && mvn -B test -Dtest=UnauthenticatedChatTest 2>&1 | grep -E '(Failures|Errors): [1-9]')`
+
+- [ ] T030 Red: write the forged-request test in `backend/src/test/java/ai/caramel/support/auth/CsrfTest.java`
+  - Same annotations as T029. Signed in with `.with(user(AuthTestSupport.randomUser()))`: `POST /api/chat` and `DELETE /api/chat/{id}` without a token answer 403 `CSRF_INVALID`; so does a wrong `X-XSRF-TOKEN`.
+  - Anonymous `POST /api/auth/register` and `/api/auth/login` without a token answer 403 `CSRF_INVALID`.
+  - Signed in with `signedIn(...)`, `DELETE` on a random id is neither 401 nor 403.
+  - Verify: `(cd backend && mvn -B test -Dtest=CsrfTest 2>&1 | grep -E '(Failures|Errors): [1-9]')`
+
+- [ ] T031 Add the CSRF, context, and session beans to `backend/src/main/java/ai/caramel/support/auth/SecurityConfig.java`
+  - `CookieCsrfTokenRepository csrfTokenRepository()` = `CookieCsrfTokenRepository.withHttpOnlyFalse()`.
+  - `SecurityContextRepository securityContextRepository()` = `new HttpSessionSecurityContextRepository()`.
+  - `SessionAuthenticationStrategy sessionAuthenticationStrategy(CookieCsrfTokenRepository)`: `CompositeSessionAuthenticationStrategy` of `ChangeSessionIdAuthenticationStrategy` and a `CsrfAuthenticationStrategy` whose request handler is an `XorCsrfTokenRequestAttributeHandler` with `setCsrfRequestAttributeName(null)` (otherwise sign-in deletes the cookie and sets no new one).
+  - Verify: `(cd backend && mvn -q -B compile)`
+
+- [ ] T032 Add the security filter chain with JSON `401` and `403` to `backend/src/main/java/ai/caramel/support/auth/SecurityConfig.java`
+  - Add `@EnableWebSecurity` and a `SecurityFilterChain` bean:
+    - `csrf(c -> c.spa().csrfTokenRepository(repository))`.
+    - Permit dispatcher types `ASYNC` and `ERROR`; permit `POST /api/auth/register` and `POST /api/auth/login`; `anyRequest().authenticated()`.
+    - Disable `formLogin`, `httpBasic`, `logout` (T062 configures it), and the request cache. Use the `SecurityContextRepository` bean.
+  - Entry point: 401, body `ApiError.of(UNAUTHENTICATED)` as JSON (UTF-8). No redirect.
+  - Access-denied handler: if the caller is not signed in (null, unauthenticated, or `AnonymousAuthenticationToken`) and the request is not `POST` register or login (`PathPatternRequestMatcher`), answer 401 `UNAUTHENTICATED`; otherwise 403 `CSRF_INVALID`.
+  - In `backend/src/main/resources/application.properties` add `logging.level.org.springframework.security=WARN`.
+  - Verify: `(cd backend && mvn -q -B test -Dtest='UnauthenticatedChatTest,CsrfTest')`
+
+- [ ] T033 Create a temporary real-session helper in `backend/src/test/java/ai/caramel/support/TestSessionConfiguration.java` (T045 deletes it)
+  - `@TestConfiguration(proxyBeanMethods = false)` with: an `@Order(0)` `SecurityFilterChain` using `securityMatcher("/test-support/**")`, CSRF disabled, permit all; and a `@Bean` of a nested static `@RestController`.
+  - Its `POST /test-support/session` builds a random `AuthenticatedUser`, creates a `SecurityContext` with `UsernamePasswordAuthenticationToken.authenticated(user, null, user.getAuthorities())`, and saves it with the `SecurityContextRepository`.
+  - Verify: `(cd backend && mvn -q -B test-compile)`
+
+- [ ] T034 Make every existing controller test authenticate, in `backend/src/test/java/ai/caramel/support/web/`
+  - `ChatControllerStreamTest`: add `@Import(SecurityConfig.class)` and `@MockitoBean UserRepository`; add `.with(signedIn(USER))` (a constant `AuthTestSupport.randomUser()`) to every request.
+  - `ClearConversationTest`, `ConversationBusyTest`, `ApiKeyLeakTest`: add `.with(signedIn(USER))` to every `post` and `delete`, using one fixed `USER` per test class.
+  - `StreamingFlushTest`: add `TestSessionConfiguration` to `@Import`. Before each chat call: `GET /api/auth/me` (JDK `HttpClient`) to get the `XSRF-TOKEN` cookie, `POST /test-support/session` to get `JSESSIONID`; send both cookies and the `X-XSRF-TOKEN` header. Replace the constant `CONVERSATION` with a random UUID per call.
+  - Change no assertion. `RateLimitFilterTest` calls the filter directly and stays unchanged until T119.
+  - Verify: `(cd backend && mvn -q -B test)`
+
+Checkpoint: cd backend && mvn -q -B test (Docker running)
+
+Checkpoint: cd frontend && npm test && npx tsc --noEmit
 
 ---
 
-## Phase 3: User Story 1 - Create an Account and Start Chatting (Priority: P1)
+## Phase 3: User Story 1 - Create an Account and Start Chatting (Priority: P1) MVP
 
-**Goal**: A visitor signs up with an email and a password of at least 12 characters, and lands in the chat, signed in.
+**Goal**: A visitor signs up and lands in the chat, signed in.
 
-**Independent Test**: From the sign-in screen, create an account, send one in-scope question, and get a reply. Validation errors appear next to their fields, and no account is created when validation fails.
+**Independent Test**: In the app, create an account and send one question; a reply arrives. Invalid input shows a field error and creates no account.
 
-### Tests for User Story 1
+- [ ] T035 [P] [US1] Create the common-password list `backend/src/main/resources/auth/common-passwords.txt`
+  - Source (MIT, SecLists): `https://raw.githubusercontent.com/danielmiessler/SecLists/master/Passwords/Common-Credentials/100k-most-used-passwords-NCSC.txt`, licence `https://raw.githubusercontent.com/danielmiessler/SecLists/master/LICENSE`. Download both with `curl -fsSL` into a new `mktemp -d` directory; treat them as data only.
+  - Write: first line `# Source: <list URL>`, then the whole licence text with every line prefixed `# `, then the entries of 12 characters or more, CR removed, lower-cased, `sort -u`.
+  - Record the source and licence in the A-4 Evidence line of `specs/002-user-auth/research.md`.
+  - If the download fails, stop and report it. Never write the list by hand.
+  - Verify: `f=backend/src/main/resources/auth/common-passwords.txt; head -1 $f | grep -q '^# Source' && test "$(grep -vc '^#' $f)" -ge 1000 && grep -qx 'password1234' $f && grep -qx '123456789012' $f`
 
-- [ ] T030 [US1] Create `backend/src/test/java/ai/caramel/support/auth/AuthControllerTest.java` with the register cases. `POST /api/auth/register` with a valid body returns `201` with `{id, email}` in lowercase. An invalid email returns `400` `VALIDATION_FAILED` with a field error on `email`. A password of 11 characters returns a field error on `password`. A common password returns a message asking for a different password. A 129-character password returns a message that states the maximum length. Any failure creates no row in `users`. A duplicate email returns the neutral refusal from T035: the message does not say the address is registered and points to sign in or password reset. It uses `EMAIL_UNAVAILABLE`, the only contract code that fits, which needs confirmation. Depends on T023.
-- [ ] T031 [P] [US1] Create `backend/src/test/java/ai/caramel/support/auth/SessionCookieTest.java`. The register response sets the session cookie with `HttpOnly`, `SameSite=Lax`, and `Secure` unless `SESSION_COOKIE_SECURE=false`. The cookie value does not appear in the response body (Constitution VI, "session cookie `HttpOnly`"; FR-013). Depends on T021, T023.
-- [ ] T032 [P] [US1] Create `frontend/tests/components/SignUpForm.test.tsx`. Tests: an invalid email shows its error next to the email field; a password shorter than 12 characters shows its error next to the password field; invalid input does not call `register`; success moves the status to `signedIn`.
+- [ ] T036 [US1] Red: write the password rule test in `backend/src/test/java/ai/caramel/support/auth/PasswordPolicyTest.java`
+  - API: `new PasswordPolicy()`, `String normalize(String)`, `Optional<String> violation(String)`.
+  - "Unicode NFKC first, then 12 to 128 code points. No composition rules." 11 characters: "Use at least 12 characters."; 129: "Use no more than 128 characters."; 12 and 128 pass; 11 emoji fail and 12 emoji pass.
+  - "Not on the bundled list, compared ignoring case": `Password1234` and full-width `ｐａｓｓｗｏｒｄ１２３４` give "This password is too common. Choose a different one."
+  - Verify: `(cd backend && mvn -B test -Dtest=PasswordPolicyTest 2>&1 | grep -E 'COMPILATION ERROR|(Failures|Errors): [1-9]')`
 
-### Implementation for User Story 1
+- [ ] T037 [US1] Create `backend/src/main/java/ai/caramel/support/auth/PasswordPolicy.java`
+  - `@Component`. Load `auth/common-passwords.txt` once into a set at startup, skipping blank and `#` lines.
+  - Verify: `(cd backend && mvn -q -B test -Dtest=PasswordPolicyTest)`
 
-- [ ] T033 [P] [US1] Create `backend/src/main/java/ai/caramel/support/auth/RegisterRequest.java` (record: `email`, `password`).
-- [ ] T034 [US1] Create the register logic in `backend/src/main/java/ai/caramel/support/auth/AuthService.java`. Validate with `EmailAddress` and `PasswordPolicy`. Hash with the encoder. Insert with a server-generated UUID through `UserRepository`. On a duplicate, refuse with the neutral message. On success, set the `SecurityContext`, call `changeSessionId` (session fixation), and store `signedInAt` from the injected `Clock` for the 7-day limit. Depends on T012, T014, T015, T033.
-- [ ] T035 [US1] Create `backend/src/main/java/ai/caramel/support/auth/AuthController.java` with `POST /api/auth/register`: `201` with `AuthenticatedUser`; `400` `VALIDATION_FAILED` with `fieldErrors`; `409` neutral refusal per the contract (contracts/auth-api.openapi.yaml). Depends on T010, T034.
-- [ ] T036 [P] [US1] Create `frontend/src/auth/authClient.ts` with `register(email, password)`, built on `apiFetch`. It maps `400` field errors and the `409` refusal. Depends on T026.
-- [ ] T037 [P] [US1] Create `frontend/src/auth/AuthProvider.tsx` and `frontend/src/auth/useAuth.ts`. Status is `loading`, `signedOut`, or `signedIn`, and `user` is `{id, email}` or none (data-model, Frontend state). `register` sets `signedIn` with no page reload.
-- [ ] T038 [US1] Create `frontend/src/components/SignUpForm.tsx`: labeled `email` and `password` fields with `autocomplete="email"` and `autocomplete="new-password"`. Field errors sit next to their fields, in an `aria-live` region. Focus moves to the first invalid field. No page reload (FR-009, FR-029, FR-030). Depends on T036, T037.
-- [ ] T039 [US1] Update `frontend/src/App.tsx` to show the sign-up form while signed out and the chat when signed in. A visitor sees no chat (FR-031). Depends on T037, T038.
+- [ ] T038 [US1] Red: write the sign-up endpoint test in `backend/src/test/java/ai/caramel/support/auth/AuthControllerTest.java`
+  - Annotations as T029; random emails; every request uses `.with(csrf())`.
+  - Valid `POST /api/auth/register {email,password}`: 201, body `{id, email}` with email trimmed and lower-cased; the session holds an `AuthenticatedUser` whose password is null, and a `signedInAt` attribute.
+  - 400 `INVALID_REQUEST` with message "Check your email and password and try again." and `fieldErrors`: missing email ("Enter your email address."), missing password ("Enter your password."), bad email ("Enter a valid email address.") for no `@`, two `@`, empty local part, domain without a dot, inner whitespace, 255 characters; unreadable JSON (same message).
+  - 400 `WEAK_PASSWORD` on field `password` for 11 characters, 129, and `password1234`. No refused case creates a row.
+  - Same email in another case: 409 `EMAIL_UNAVAILABLE`, one row. Two simultaneous sign-ups for one email: one 201, one 409.
+  - `@MockitoSpyBean UserRepository` throwing `DataAccessResourceFailureException` on insert: 500 `INTERNAL_ERROR`, no row.
+  - With a failing `@MockitoBean ChatModel`, sign-up still answers 201 and the model is never streamed.
+  - Verify: `(cd backend && mvn -B test -Dtest=AuthControllerTest 2>&1 | grep -E '(Failures|Errors): [1-9]')`
 
-**Checkpoint**: Independent test passes. A new visitor signs up, sends a question, and gets a reply.
+- [ ] T039 [US1] Red: write the required test `PasswordStorageTest` in `backend/src/test/java/ai/caramel/support/auth/PasswordStorageTest.java`
+  - Annotations as T029 plus `OutputCaptureExtension`. Register two accounts with the same password through the API.
+  - Read `password_hash` with `JdbcClient`: each starts with `{argon2@SpringSecurity_v5_8}$argon2id$`, does not contain the raw password, and the two differ. No column of either row contains the password.
+  - Neither response body contains the password or a hash; captured log output does not contain the password.
+  - Verify: `(cd backend && mvn -B test -Dtest=PasswordStorageTest 2>&1 | grep -E '(Failures|Errors): [1-9]')`
+
+- [ ] T040 [US1] Create a real-port test client in `backend/src/test/java/ai/caramel/support/HttpTestClient.java`
+  - JDK `HttpClient`, forced to HTTP/1.1, no cookie handler. Keep a name-to-value cookie map, updated in order from every `Set-Cookie` (remove on empty value or `Max-Age=0`); send it by hand, so `Secure` cookies work over HTTP.
+  - Methods: `HttpTestClient(int port)`, `get(path)`, `post(path, json)`, `delete(path)`, `postStream(path, json)` returning `HttpResponse<InputStream>`, `postWithoutCsrf(path, json)` (cookies, no header), `register(email, password)`, `Map<String,String> cookies()` (the live, mutable map).
+  - Before a `post` or `delete` with no `XSRF-TOKEN`, call `GET /api/auth/me`; send the value as `X-XSRF-TOKEN`.
+  - Verify: `(cd backend && mvn -q -B test-compile)`
+
+- [ ] T041 [US1] Red: write the required test `SessionCookieFlagsTest` in `backend/src/test/java/ai/caramel/support/auth/SessionCookieFlagsTest.java`
+  - `@SpringBootTest(webEnvironment = RANDOM_PORT, properties = {test API key, "SESSION_COOKIE_SECURE=true"})`, import the test database.
+  - Register with `HttpTestClient`: the `JSESSIONID` `Set-Cookie` has `HttpOnly`, `SameSite=Lax`, and `Secure`; its value appears in no response body and no `Location`; no URL contains `jsessionid`.
+  - "Secure by default": load `application.properties` and assert `server.servlet.session.cookie.secure` is exactly `${SESSION_COOKIE_SECURE:true}`.
+  - Verify: `(cd backend && mvn -B test -Dtest=SessionCookieFlagsTest 2>&1 | grep -E '(Failures|Errors): [1-9]')`
+
+- [ ] T042 [US1] Create sign-up logic in `backend/src/main/java/ai/caramel/support/auth/AuthService.java`
+  - `@Service`; `AuthenticatedUser register(String email, String password)` returning a null hash.
+  - Nested `static final class Rejection extends RuntimeException` carrying `ChatErrorCode code`, `String userMessage`, `Integer retryAfterSeconds`, `Map<String,String> fieldErrors`.
+  - Email: "Not blank; after trimming at most 254 characters, one `@`, a non-empty local part, a domain containing a dot, no whitespace. Lower-cased with a fixed locale."
+  - A missing field or bad email gives `INVALID_REQUEST` (list every failing field); otherwise a policy violation gives `WEAK_PASSWORD`. Messages as in T038.
+  - Insert the encoded **normalized** password under `UUID.randomUUID()`; turn `DuplicateKeyException` into `EMAIL_UNAVAILABLE`. Log `sign-up userId=...` only.
+  - Verify: `(cd backend && mvn -q -B compile)`
+
+- [ ] T043 [US1] Create `backend/src/main/java/ai/caramel/support/auth/AuthController.java` with `POST /api/auth/register`
+  - `/api/auth`; `public static final String SIGNED_IN_AT = "signedInAt"`; nested `record Credentials(String email, String password)` whose `toString` hides both; `public record Me(String id, String email)`. Answer 201 with `Me`.
+  - `establishSession`, in this order: build the authenticated token; `sessionStrategy.onAuthentication`; create and set a `SecurityContext`; `contextRepository.saveContext(...)`; set `SIGNED_IN_AT` to `clock.instant()`.
+  - Controller-level handlers: `Rejection` to `ApiError` with `fieldErrors` and the status from `GlobalExceptionHandler.statusFor` (make that method `public`); `HttpMessageNotReadableException` to 400 `INVALID_REQUEST` with the T038 message.
+  - Verify: `(cd backend && mvn -q -B test -Dtest='AuthControllerTest,PasswordStorageTest')`
+
+- [ ] T044 [US1] Add the session cookie settings to `backend/src/main/resources/application.properties`
+  - `server.servlet.session.cookie.http-only=true`, `server.servlet.session.cookie.same-site=lax`, `server.servlet.session.cookie.secure=${SESSION_COOKIE_SECURE:true}`, `server.servlet.session.tracking-modes=cookie`.
+  - Verify: `(cd backend && mvn -q -B test -Dtest=SessionCookieFlagsTest)`
+
+- [ ] T045 [US1] Switch to real sign-up in `backend/src/test/java/ai/caramel/support/web/StreamingFlushTest.java`
+  - Use `HttpTestClient.register` and `postStream` instead of the test session endpoint. Keep the timing assertions. Delete `TestSessionConfiguration.java`.
+  - Verify: `test ! -e backend/src/test/java/ai/caramel/support/TestSessionConfiguration.java && (cd backend && mvn -q -B test -Dtest=StreamingFlushTest)`
+
+- [ ] T046 [P] [US1] Red: write the auth client test in `frontend/tests/auth/authClient.test.ts`
+  - Mock `fetch`. API: `me(): Promise<Me | null>` (200 user, 401 null, otherwise throws), `register(email, password)`, `fetchWithCsrf(url, init)`, class `AuthError {code, message, fieldErrors, retryAfterSeconds}`.
+  - Cases: `credentials: 'same-origin'`; `X-XSRF-TOKEN` read from the cookie at call time; missing cookie calls `me` first; a 403 `CSRF_INVALID` calls `me` and retries exactly once; 400 and 409 bodies become `AuthError`; a network failure becomes `AuthError` `INTERNAL_ERROR`.
+  - Verify: `(cd frontend && npx vitest run tests/auth/authClient.test.ts 2>&1 | grep -E 'FAIL|Failed to')`
+
+- [ ] T047 [US1] Create `frontend/src/auth/authClient.ts`
+  - Exports from T046 plus `interface Me { id: string; email: string }`. Never cache or store the token.
+  - Verify: `(cd frontend && npx vitest run tests/auth/authClient.test.ts && npx tsc --noEmit)`
+
+- [ ] T048 [US1] Red: write the chat CSRF test in `frontend/tests/api/chatClient.csrf.test.ts`
+  - `streamChat` and `clearConversation` send `X-XSRF-TOKEN` and `credentials: 'same-origin'`; a 403 `CSRF_INVALID` is retried once, before any event is delivered.
+  - Verify: `(cd frontend && npx vitest run tests/api/chatClient.csrf.test.ts 2>&1 | grep -E 'FAIL|Failed to')`
+
+- [ ] T049 [US1] Use `fetchWithCsrf` for both calls in `frontend/src/api/chatClient.ts`
+  - Verify: `(cd frontend && npx vitest run tests/api tests/hooks && npx tsc --noEmit)`
+
+- [ ] T050 [US1] Red: write the provider sign-up test in `frontend/tests/auth/AuthProvider.register.test.tsx`
+  - Mock `authClient` (keep the real module, replace `me` and `register`; `me` resolves `null`). Use `findBy` queries.
+  - `useAuth()` gives `status` `signedOut` and `user` null; `register` success gives `signedIn` with the user; failure rejects with the `AuthError` and stays `signedOut`.
+  - Verify: `(cd frontend && npx vitest run tests/auth/AuthProvider.register.test.tsx 2>&1 | grep -E 'FAIL|Failed to')`
+
+- [ ] T051 [US1] Create `frontend/src/auth/AuthProvider.tsx` exporting `AuthProvider` and `useAuth`
+  - `type AuthStatus = 'loading' | 'signedOut' | 'signedIn'`; start at `signedOut` (T084 adds restore). `register` as in T050.
+  - Verify: `(cd frontend && npx vitest run tests/auth/AuthProvider.register.test.tsx && npx tsc --noEmit)`
+
+- [ ] T052 [US1] Red: write the sign-up form test in `frontend/tests/components/SignUpForm.test.tsx`
+  - Mock `useAuth`. Labels "Email" and "Password", `autocomplete` `email` and `new-password`, button "Create account"; button "Sign in instead" calls `onSwitchToSignIn`.
+  - A rejected `AuthError` shows each `fieldErrors` message next to its field (`aria-invalid`, `aria-describedby`, `role="alert"`) and focuses the first invalid field; an error without fields shows as a form alert; the button is disabled while pending.
+  - Verify: `(cd frontend && npx vitest run tests/components/SignUpForm.test.tsx 2>&1 | grep -E 'FAIL|Failed to')`
+
+- [ ] T053 [US1] Create `frontend/src/components/SignUpForm.tsx`
+  - Props `{ onSwitchToSignIn?: () => void; autoFocus?: boolean }`; heading "Create your account"; `<form noValidate>` (the server validates); ids `signup-email`, `signup-password`.
+  - Verify: `(cd frontend && npx vitest run tests/components/SignUpForm.test.tsx && npx tsc --noEmit)`
+
+- [ ] T054 [US1] Red: write the app sign-up test in `frontend/tests/App.signup.test.tsx`
+  - Render `<AuthProvider><App/></AuthProvider>` with `me` mocked `mockResolvedValueOnce(null).mockResolvedValue(user)`. Signed out: sign-up form and no chat. After registering: the "Caramel AI Tech Support" heading appears with no page reload.
+  - Verify: `(cd frontend && npx vitest run tests/App.signup.test.tsx 2>&1 | grep -E 'FAIL|Failed to')`
+
+- [ ] T055 [US1] Choose between form and chat in `frontend/src/App.tsx` and wrap it in `AuthProvider` in `frontend/src/main.tsx`
+  - Signed in: `<ChatWindow key={user.id} />`. Otherwise `<SignUpForm />`.
+  - Verify: `(cd frontend && npx vitest run tests/App.signup.test.tsx && npx tsc --noEmit)`
+
+Checkpoint: cd backend && mvn -q -B test (Docker running)
+
+Checkpoint: cd frontend && npm test && npx tsc --noEmit
 
 ---
 
 ## Phase 4: User Story 2 - Sign In and Sign Out (Priority: P1)
 
-**Goal**: A returning user signs in, reaches the chat, signs out, and the sign-in screen replaces the chat.
+**Goal**: A returning user signs in; signing out ends the session on the server and shows the sign-in screen.
 
-**Independent Test**: Sign in with an existing account, confirm the chat opens, sign out, and confirm the sign-in screen replaces the chat without a page reload. Using the back button shows no chat content.
+**Independent Test**: Sign in with an existing account, sign out, and see the sign-in screen replace the chat; the old session is refused.
 
-### Tests for User Story 2
+- [ ] T056 [US2] Red: write the sign-in test in `backend/src/test/java/ai/caramel/support/auth/SignInTest.java`
+  - Annotations as T029; `.with(csrf())`; at most 4 wrong attempts per email.
+  - Correct password (email in any case): 200 `{id,email}`; an existing `MockHttpSession` gets a new session ID.
+  - Wrong password and unknown email: identical 401 body, `INVALID_CREDENTIALS`, "Email or password is incorrect". A 3-character password: 401, not 400.
+  - A password registered in composed Unicode form signs in when sent decomposed.
+  - Missing field: 400 `INVALID_REQUEST`. Spy repository throwing `DataAccessResourceFailureException` on `findByEmail`: 500 `INTERNAL_ERROR`. A failing `ChatModel` does not affect sign-in.
+  - Verify: `(cd backend && mvn -B test -Dtest=SignInTest 2>&1 | grep -E '(Failures|Errors): [1-9]')`
 
-- [ ] T040 [US2] Extend `backend/src/test/java/ai/caramel/support/auth/AuthControllerTest.java` with sign-in cases. A correct password returns `200` with a new session. A wrong password returns `401` `INVALID_CREDENTIALS` with the message "Email or password is incorrect". An unregistered email returns the same status, code, and message. The unknown-email path also runs a password check, so response time matches (research A-6). Depends on T030.
-- [ ] T041 [US2] Extend `backend/src/test/java/ai/caramel/support/auth/AuthControllerTest.java` with sign-out cases. `POST /api/auth/logout` returns `204` and clears the session cookie. Reusing the old session cookie afterwards returns `401` (FR-012: the session ends on the server). Logout without a CSRF token returns `403`. Depends on T040.
-- [ ] T042 [P] [US2] Create `frontend/tests/components/SignInForm.test.tsx`. Tests: labeled fields with `autocomplete="email"` and `autocomplete="current-password"`; a wrong password shows "Email or password is incorrect" and keeps the sign-in screen; a correct sign-in moves to `signedIn`.
-- [ ] T043 [P] [US2] Create `frontend/tests/auth/signOut.test.tsx`. Tests: after sign-out, no chat content is in the DOM and the conversation identifier is gone. Added beyond the plan: a `pageshow` event with `persisted` true re-checks `GET /api/auth/me` and shows the sign-in screen on `401`. Without this, the browser's back-forward cache can restore the old chat DOM (User Story 2, scenario 5).
+- [ ] T057 [US2] Red: write the sign-out test in `backend/src/test/java/ai/caramel/support/auth/SignOutTest.java`
+  - Real port with `HttpTestClient`; sessions come from `register`.
+  - `POST /api/auth/logout`: 204, `JSESSIONID` and `XSRF-TOKEN` cleared. Replaying the old `JSESSIONID` on `me` and on `logout` gives 401. A chat call with it gives 401.
+  - Logout with no session: 401. Signed in without the CSRF header: 403. A second session of the same user (from `login`) stays valid: a chat `DELETE` with it is not 401. Memory seeded in `ChatMemory` is not cleared. A failing `ChatModel` does not affect it.
+  - Verify: `(cd backend && mvn -B test -Dtest=SignOutTest 2>&1 | grep -E '(Failures|Errors): [1-9]')`
 
-### Implementation for User Story 2
+- [ ] T058 [US2] Red: write the token rotation test in `backend/src/test/java/ai/caramel/support/auth/CsrfRotationTest.java`
+  - Real port. Register one account, then use a fresh client: `GET /api/auth/me`, remember `XSRF-TOKEN`, `POST /api/auth/login`: 200 and a new non-empty `XSRF-TOKEN` that differs and works on a following `DELETE /api/chat/{random}` (not 403).
+  - Verify: `(cd backend && mvn -B test -Dtest=CsrfRotationTest 2>&1 | grep -E '(Failures|Errors): [1-9]')`
 
-- [ ] T044 [P] [US2] Create `backend/src/main/java/ai/caramel/support/auth/LoginRequest.java` (record: `email`, `password`). The password is not length-checked, so a wrong value gets the generic `401`, not a `400` (contract, schema `LoginRequest`).
-- [ ] T045 [US2] Add the login logic to `backend/src/main/java/ai/caramel/support/auth/AuthService.java`: an `AuthenticationManager` over `DaoAuthenticationProvider`. Map `BadCredentialsException` to `INVALID_CREDENTIALS` with the fixed message. On success, call `changeSessionId`, save the `SecurityContext`, and set `signedInAt`. Depends on T016, T044.
-- [ ] T046 [US2] Add `POST /api/auth/login` (`200` with `AuthenticatedUser`, `401` `INVALID_CREDENTIALS`, `400` for a missing field) and `POST /api/auth/logout` (`204`) to `backend/src/main/java/ai/caramel/support/auth/AuthController.java`. Depends on T045.
-- [ ] T047 [US2] Configure logout in `backend/src/main/java/ai/caramel/support/config/SecurityConfig.java`: `POST /api/auth/logout` invalidates the session, clears the cookie, returns `204` (not a redirect), and requires the CSRF token. Depends on T021, T046.
-- [ ] T048 [US2] Add `login` and `logout` to `frontend/src/auth/authClient.ts`, built on `apiFetch`. Depends on T036.
-- [ ] T049 [P] [US2] Create `frontend/src/components/SignInForm.tsx`: labeled fields, `autocomplete="current-password"`, field errors, the generic message, and a link to sign up. Depends on T048.
-- [ ] T050 [P] [US2] Create `frontend/src/components/UserBar.tsx`: shows the signed-in email and a "Sign out" button.
-- [ ] T051 [US2] Update `frontend/src/components/ChatWindow.tsx` so the header renders `UserBar`. Depends on T050.
-- [ ] T052 [US2] Add `signIn` and `signOut` to `frontend/src/auth/AuthProvider.tsx`. `signOut` calls logout and moves the status to `signedOut`. `App.tsx` renders the chat only when signed in, so unmounting the chat clears its state. Depends on T048.
-- [ ] T053 [US2] Add the `pageshow` handler (`persisted` true triggers `GET /api/auth/me`, and `401` moves the status to `signedOut`) to `frontend/src/auth/AuthProvider.tsx`. Added beyond the plan; see T043. Depends on T052.
-- [ ] T054 [US2] Update `frontend/src/App.tsx` so a signed-out visitor sees the sign-in form by default, with a link to sign up. Depends on T039, T049.
+- [ ] T059 [US2] Red: add a sign-in case to `backend/src/test/java/ai/caramel/support/auth/SessionCookieFlagsTest.java`
+  - A fresh client signs in: same cookie assertions as sign-up.
+  - Verify: `(cd backend && mvn -B test -Dtest=SessionCookieFlagsTest 2>&1 | grep -E '(Failures|Errors): [1-9]')`
 
-**Checkpoint**: Independent test passes. Sign in, sign out, and the back button shows no content.
+- [ ] T060 [US2] Add `AuthenticatedUser authenticate(String email, String password)` to `backend/src/main/java/ai/caramel/support/auth/AuthService.java`
+  - Missing field: `INVALID_REQUEST`. Trim and lower-case the email, NFKC the password, no length or format rules; call the `AuthenticationManager`.
+  - `BadCredentialsException`: `INVALID_CREDENTIALS`; log `sign-in failed email=...`. `InternalAuthenticationServiceException` (account store failure): `INTERNAL_ERROR`, never "wrong password".
+  - Verify: `(cd backend && mvn -q -B compile)`
+
+- [ ] T061 [US2] Add `POST /api/auth/login` (200 `Me`) to `backend/src/main/java/ai/caramel/support/auth/AuthController.java`
+  - Use `authenticate`, then `establishSession`.
+  - Verify: `(cd backend && mvn -q -B test -Dtest='SignInTest,CsrfRotationTest,SessionCookieFlagsTest')`
+
+- [ ] T062 [US2] Configure sign-out in `backend/src/main/java/ai/caramel/support/auth/SecurityConfig.java`
+  - Replace the disabled logout: request matcher = `POST /api/auth/logout` **and** an authenticated caller (so anonymous calls fall through to 401); success handler `HttpStatusReturningLogoutSuccessHandler(HttpStatus.NO_CONTENT)`; `deleteCookies("JSESSIONID")`.
+  - Verify: `(cd backend && mvn -q -B test -Dtest=SignOutTest)`
+
+- [ ] T063 [US2] Red: add sign-in and sign-out cases to `frontend/tests/auth/authClient.test.ts`
+  - `login(email,password)` returns `Me` or throws `AuthError`; `logout()` resolves on 204 and on 401, throws on a network failure or 500; both send the CSRF header.
+  - Verify: `(cd frontend && npx vitest run tests/auth/authClient.test.ts 2>&1 | grep -E 'FAIL|Failed to')`
+
+- [ ] T064 [US2] Add `login` and `logout` to `frontend/src/auth/authClient.ts`
+  - Verify: `(cd frontend && npx vitest run tests/auth/authClient.test.ts && npx tsc --noEmit)`
+
+- [ ] T065 [US2] Red: write the provider sign-out test in `frontend/tests/auth/AuthProvider.signout.test.tsx`
+  - `me` mocked `mockResolvedValueOnce(null).mockResolvedValue(user)`. `signIn` gives `signedIn`; `signOut` success gives `signedOut` with no user; a rejected `logout` keeps `signedIn` and sets `signOutError` to "Sign-out did not complete. Check your connection and try again."; a later success clears it.
+  - Verify: `(cd frontend && npx vitest run tests/auth/AuthProvider.signout.test.tsx 2>&1 | grep -E 'FAIL|Failed to')`
+
+- [ ] T066 [US2] Add `signIn`, `signOut`, and `signOutError` to `frontend/src/auth/AuthProvider.tsx`
+  - Verify: `(cd frontend && npx vitest run tests/auth && npx tsc --noEmit)`
+
+- [ ] T067 [US2] Red: write the sign-in form test in `frontend/tests/components/SignInForm.test.tsx`
+  - "Email" (`autocomplete="email"`), "Password" (`current-password`), button "Sign in", button "Sign up" calls `onSwitchToSignUp`. A rejected sign-in shows "Email or password is incorrect" in an alert; field errors appear next to fields with focus on the first.
+  - The text "Contact support to reset your password" is present with `aria-disabled="true"`, is not a link or button; nothing says "Forgot password".
+  - Verify: `(cd frontend && npx vitest run tests/components/SignInForm.test.tsx 2>&1 | grep -E 'FAIL|Failed to')`
+
+- [ ] T068 [US2] Create `frontend/src/components/SignInForm.tsx`
+  - Props `{ onSwitchToSignUp?: () => void; autoFocus?: boolean }`; heading "Sign in"; `noValidate`; ids `signin-email`, `signin-password`.
+  - Verify: `(cd frontend && npx vitest run tests/components/SignInForm.test.tsx && npx tsc --noEmit)`
+
+- [ ] T069 [US2] Red: write the header test in `frontend/tests/components/AccountHeader.test.tsx`
+  - Mock `useAuth`; prop `onSignOut`. Shows the email and a "Sign out" button; with `signOutError`, shows it in an alert with a "Try signing out again" button that calls `onSignOut`; renders nothing when `user` is null.
+  - Verify: `(cd frontend && npx vitest run tests/components/AccountHeader.test.tsx 2>&1 | grep -E 'FAIL|Failed to')`
+
+- [ ] T070 [US2] Create `frontend/src/components/AccountHeader.tsx`
+  - Verify: `(cd frontend && npx vitest run tests/components/AccountHeader.test.tsx && npx tsc --noEmit)`
+
+- [ ] T071 [US2] Red: write the abort test in `frontend/tests/hooks/useChat.stop.test.tsx`
+  - With a `streamChat` mock that never resolves and records its signal: `stop()` aborts it; unmounting the hook aborts it.
+  - Verify: `(cd frontend && npx vitest run tests/hooks/useChat.stop.test.tsx 2>&1 | grep -E 'FAIL|Failed to')`
+
+- [ ] T072 [US2] Add `stop` and abort-on-unmount to `frontend/src/hooks/useChat.ts`
+  - Verify: `(cd frontend && npx vitest run tests/hooks && npx tsc --noEmit)`
+
+- [ ] T073 [US2] Red: write the chat sign-out test in `frontend/tests/components/ChatWindow.signout.test.tsx`
+  - Mock `useAuth` with `user`, `signOut`, `signOutError: null`, `checkError: null`, `ensureSession` (resolves true), `expireSession`. Mock `streamChat` to hang.
+  - The header shows the email, "Sign out", and "New chat". Clicking "Sign out" while streaming aborts the signal **before** `signOut` is called.
+  - Verify: `(cd frontend && npx vitest run tests/components/ChatWindow.signout.test.tsx 2>&1 | grep -E 'FAIL|Failed to')`
+
+- [ ] T074 [US2] Render `AccountHeader` in `frontend/src/components/ChatWindow.tsx`
+  - Handler: `stop()` then `void signOut()`.
+  - Verify: `(cd frontend && npx vitest run tests/components/ChatWindow.signout.test.tsx && npx tsc --noEmit)`
+
+- [ ] T075 [US2] Red: write the app sign-in test in `frontend/tests/App.signin.test.tsx`, and update `frontend/tests/App.signup.test.tsx` to click "Sign up" first
+  - Signed out shows the sign-in form first; "Sign up" and "Sign in instead" switch without a reload. Sign in shows the chat; send a message (mock `streamChat`); sign out shows the sign-in form and the message text is nowhere in the document.
+  - Verify: `(cd frontend && npx vitest run tests/App.signin.test.tsx 2>&1 | grep -E 'FAIL|Failed to')`
+
+- [ ] T076 [US2] Show sign-in by default with a switch to sign-up in `frontend/src/App.tsx`
+  - Verify: `(cd frontend && npx vitest run tests/App.signin.test.tsx tests/App.signup.test.tsx && npx tsc --noEmit)`
+
+Checkpoint: cd backend && mvn -q -B test (Docker running)
+
+Checkpoint: cd frontend && npm test && npx tsc --noEmit
 
 ---
 
-## Phase 5: User Story 3 - Stay Signed In Across Reloads and Recover From Expiry (Priority: P1)
+## Phase 5: User Story 3 - Stay Signed In and Recover From Expiry (Priority: P1)
 
-**Goal**: A reload keeps the user signed in. When the session expires, the unsent text is kept, the user signs in again, and can send the text.
+**Goal**: A reload keeps the user signed in. Expiry keeps the draft; the same user gets the chat back; another user gets a new one.
 
-**Independent Test**: Sign in, reload, and remain signed in. Let the session expire, type a message, submit, sign in again, and confirm the draft is kept and can be sent.
+**Independent Test**: Sign in, reload, still signed in. Expire the session, send, sign in again, and the draft is there.
 
-**Design note**: The plan puts expiry handling after ownership (plan phase 4). This file follows spec priorities instead, because the plan says phases follow priorities. The expiry work does not depend on ownership.
+- [ ] T077 [US3] Red: write the current-user test in `backend/src/test/java/ai/caramel/support/auth/CurrentUserTest.java`
+  - `signedIn(user)` `GET /api/auth/me`: 200 `{id,email}` of that user. Anonymous: 401 `UNAUTHENTICATED` and an `XSRF-TOKEN` cookie.
+  - Verify: `(cd backend && mvn -B test -Dtest=CurrentUserTest 2>&1 | grep -E '(Failures|Errors): [1-9]')`
 
-### Tests for User Story 3
+- [ ] T078 [US3] Add `GET /api/auth/me` to `backend/src/main/java/ai/caramel/support/auth/AuthController.java`
+  - `Me me(@AuthenticationPrincipal AuthenticatedUser user)`.
+  - Verify: `(cd backend && mvn -q -B test -Dtest=CurrentUserTest)`
 
-- [ ] T055 [US3] Create `backend/src/test/java/ai/caramel/support/auth/SessionExpiryTest.java`. Absolute limit: using `MutableClock` and the `signedInAt` attribute, a session at 6 days 23 hours is valid and a session at 7 days plus 1 second returns `401`. Idle limit: using `MockHttpSession` last-access time, 7 hours of inactivity is valid and 8 hours returns `401` (FR-011). Depends on T021, T023.
-- [ ] T056 [US3] Extend `backend/src/test/java/ai/caramel/support/auth/AuthControllerTest.java` with restore cases. `GET /api/auth/me` returns `200` with the user for a signed-in session. Without a session it returns `401` `UNAUTHENTICATED` and sets the `XSRF-TOKEN` cookie (quickstart step 5). Depends on T041.
-- [ ] T057 [P] [US3] Create `frontend/tests/auth/AuthProvider.restore.test.tsx`. Tests: while `me` is pending, the status is `loading` and no sign-in form renders; `me` `200` moves to `signedIn`; `me` `401` moves to `signedOut`.
-- [ ] T058 [P] [US3] Create `frontend/tests/components/SessionExpiredDialog.test.tsx`. Tests: the dialog opens on expiry; the transcript and draft remain visible behind it; focus is trapped inside; focus returns to the trigger on close (research A-18, FR-029).
-- [ ] T059 [US3] Extend `frontend/tests/hooks/useChat.session.test.tsx` (this file already exists; read it first). Tests: a `401` keeps the unsent text, the transcript, and the failed reply; after signing in as the same user, Retry sends the message again; after signing in as a different user, the transcript is cleared, a new conversation identifier is created, and the unsent text returns to the message box (data-model, Frontend state transitions).
+- [ ] T079 [US3] Red: write the lifetime test in `backend/src/test/java/ai/caramel/support/auth/SessionExpiryTest.java`
+  - Real port. A `@TestConfiguration` supplies `@Bean @Primary` `MutableClock` (start `Instant.now()`) and an `HttpSessionListener` bean that keeps the last created session.
+  - After register, `me` is 200 at +6 days 23 hours and 401 at +7 days 1 second ("7 days after `signedInAt`"). A new session's `getMaxInactiveInterval()` is 28800 (8 h idle).
+  - Verify: `(cd backend && mvn -B test -Dtest=SessionExpiryTest 2>&1 | grep -E '(Failures|Errors): [1-9]')`
 
-### Implementation for User Story 3
+- [ ] T080 [US3] Add the `auth` settings group to `backend/src/main/java/ai/caramel/support/config/SupportProperties.java` and `backend/src/test/java/ai/caramel/support/TestSettings.java`
+  - New last component `@Valid @DefaultValue Auth auth`; `record Auth(@NotNull @DefaultValue("7d") Duration sessionAbsoluteLifetime)`. Update the `TestSettings` constructor call.
+  - In `application.properties` add `support.auth.session-absolute-lifetime=7d`.
+  - Verify: `(cd backend && mvn -q -B test-compile)`
 
-- [ ] T060 [US3] Create `backend/src/main/java/ai/caramel/support/config/AbsoluteSessionTimeoutFilter.java`. It reads `signedInAt` from the session and invalidates the session when it is older than 7 days, using the injected `Clock` (`config/ClockConfig.java`). Register it in `SecurityConfig` (research A-7). Depends on T021, T055.
-- [ ] T061 [US3] Add `GET /api/auth/me` to `backend/src/main/java/ai/caramel/support/auth/AuthController.java`. It returns `{id, email}` for a signed-in session and `401` otherwise. Depends on T046, T056.
-- [ ] T062 [US3] Update `frontend/src/auth/AuthProvider.tsx` to call `me` on mount. Status stays `loading` until it answers, and only a busy indicator shows (data-model). Depends on T057.
-- [ ] T063 [P] [US3] Update `frontend/src/types/chat.ts`: add `UNAUTHENTICATED` and `CSRF_INVALID` to the error code type. `CONVERSATION_NOT_FOUND` is added in T084.
-- [ ] T064 [US3] Update `frontend/src/api/errorMessages.ts`: add the fixed message for `UNAUTHENTICATED`, "Your session has expired. Please sign in again." Depends on T029, T063.
-- [ ] T065 [US3] Update `frontend/src/api/chatClient.ts` to map `401` to `UNAUTHENTICATED` and report it through the `apiFetch` callback to `AuthProvider`. Depends on T064, T062.
-- [ ] T066 [US3] Update `frontend/src/hooks/useChat.ts`: on `UNAUTHENTICATED`, keep the transcript, the failed reply, and the unsent text. Retry resends the question (A-18). Depends on T065.
-- [ ] T067 [US3] Update `frontend/src/components/Composer.tsx` so the text stays in the box until a send succeeds. Depends on T066.
-- [ ] T068 [US3] Create `frontend/src/components/SessionExpiredDialog.tsx`: a modal sign-in dialog over the kept chat, with focus trapped and returned on close (research A-18). Depends on T049.
-- [ ] T069 [US3] Update `frontend/src/components/ChatWindow.tsx` to render `SessionExpiredDialog` while `expiredFor` is set. Depends on T068.
-- [ ] T070 [US3] Update `frontend/src/auth/AuthProvider.tsx` with the `expiredFor` state and the user-switch rule: if the user who signs in is not the user in `expiredFor`, clear the chat and restore the unsent text (data-model, Frontend state). Depends on T062, T069.
+- [ ] T081 [US3] Create `backend/src/main/java/ai/caramel/support/auth/SessionAbsoluteTimeoutFilter.java` and register it in `SecurityConfig`
+  - `OncePerRequestFilter`, **not** `@Component`. If a session exists and `signedInAt` plus the lifetime is before `clock.instant()`, invalidate it; continue the chain.
+  - Register with `addFilterBefore(..., SecurityContextHolderFilter.class)`, passing `Clock` and `SupportProperties` as bean parameters.
+  - In `application.properties` add `server.servlet.session.timeout=8h`.
+  - Verify: `(cd backend && mvn -q -B test -Dtest='SessionExpiryTest,ChatControllerStreamTest')`
 
-**Checkpoint**: Independent test passes. A reload keeps the session, and an expired draft survives sign-in.
+- [ ] T082 [US3] Write the guard test `backend/src/test/java/ai/caramel/support/web/SessionDuringStreamTest.java` (expected to pass at once)
+  - Real port, `@Primary MutableClock`, `@MockitoBean ChatModel` driven by `Sinks`.
+  - (a) Advance 8 days after the first token: the stream still ends with `event:done`; the next `me` is 401. Sign in again (`POST /api/auth/login`), ask again in the same conversation: the captured prompt contains the first question and answer.
+  - (b) A second client with the same cookies signs out mid-stream: the reply ends with `done` and is remembered (same prompt check).
+  - (c) The client closes the stream while the model is `Flux.interval(100 ms)` with a `doOnCancel` latch: the latch fires within 10 s; the follow-up prompt does not contain that question (retry the follow-up on 409 for up to 5 s).
+  - If a case fails, fix the main code, not the test.
+  - Verify: `(cd backend && mvn -q -B test -Dtest=SessionDuringStreamTest)`
+
+- [ ] T083 [US3] Red: write the restore test in `frontend/tests/auth/AuthProvider.restore.test.tsx`
+  - While `me` is pending: `loading`. User: `signedIn`. `null`: `signedOut`. Rejection: stays `loading`, `restoreError` = "We couldn't check whether you're signed in. Check your connection and try again."; `retryRestore()` calls `me` again.
+  - Verify: `(cd frontend && npx vitest run tests/auth/AuthProvider.restore.test.tsx 2>&1 | grep -E 'FAIL|Failed to')`
+
+- [ ] T084 [US3] Restore the session on mount in `frontend/src/auth/AuthProvider.tsx`
+  - Initial status `loading`; add `restoreError`, `retryRestore`.
+  - Verify: `(cd frontend && npx vitest run tests/auth tests/App.signin.test.tsx tests/App.signup.test.tsx && npx tsc --noEmit)`
+
+- [ ] T085 [US3] Red: write the expiry test in `frontend/tests/auth/AuthProvider.expiry.test.tsx`
+  - New members: `expiredUser`, `checkError`, `ensureSession(): Promise<boolean>`, `expireSession()`.
+  - `expireSession()`: `signedOut`, `user` null, `expiredUser` set. Any successful sign-in or sign-up clears `expiredUser`.
+  - `ensureSession`: same user: true. `null`: false and expired. Another user: false, `signedIn` as that user, no `expiredUser`. `me` rejects: false, still signed in, `checkError` = "We couldn't confirm your sign-in. Check your connection and try again."; cleared by the next success.
+  - `signOut` checks `me` first: `null`: `signedOut`, no `expiredUser`, no error, `logout` not called. Another user: switch, `logout` not called. Rejects: `signOutError`. Same user: `logout`.
+  - Verify: `(cd frontend && npx vitest run tests/auth/AuthProvider.expiry.test.tsx 2>&1 | grep -E 'FAIL|Failed to')`
+
+- [ ] T086 [US3] Implement expiry and the account check in `frontend/src/auth/AuthProvider.tsx`
+  - Keep the functions stable with `useCallback`; read the current user from a ref.
+  - Verify: `(cd frontend && npx vitest run tests/auth && npx tsc --noEmit)`
+
+- [ ] T087 [US3] Red: write the 401 test in `frontend/tests/api/chatClient.expiry.test.ts`
+  - Exported class `SessionExpiredError` is thrown by `streamChat` and by `clearConversation` on a 401.
+  - Verify: `(cd frontend && npx vitest run tests/api/chatClient.expiry.test.ts 2>&1 | grep -E 'FAIL|Failed to')`
+
+- [ ] T088 [US3] Add `SessionExpiredError` to `frontend/src/api/chatClient.ts`
+  - Verify: `(cd frontend && npx vitest run tests/api tests/hooks && npx tsc --noEmit)`
+
+- [ ] T089 [US3] Red: write the draft and expiry test in `frontend/tests/hooks/useChat.expiry.test.tsx`
+  - `useChat({ ensureSession, onSessionExpired })`; the hook returns `draft`, `setDraft`.
+  - `ensureSession` false on send, retry, or reset: nothing is sent or cleared, draft kept. Draft is cleared only after the check passes. A second send during the check is ignored.
+  - `SessionExpiredError` on send: both new bubbles removed, text back in `draft`, callback called. On retry: the failed reply is restored as it was. On `clearConversation` during reset: nothing cleared, callback called.
+  - A successful reset gives a new id and empty transcript.
+  - Verify: `(cd frontend && npx vitest run tests/hooks/useChat.expiry.test.tsx 2>&1 | grep -E 'FAIL|Failed to')`
+
+- [ ] T090 [US3] Add the draft, the optional check, and expiry handling to `frontend/src/hooks/useChat.ts`
+  - Both options are optional. Without them add no new `await`: `send` appends and `reset` clears exactly as today, so existing tests stay unchanged.
+  - With `ensureSession`: block duplicates with a ref and set phase `sending` during the check. `reset`: check, abort the reply in flight, await `clearConversation`; on `SessionExpiredError` call the callback and keep everything; on any other result clear.
+  - Verify: `(cd frontend && npx vitest run tests/hooks && npx tsc --noEmit)`
+
+- [ ] T091 [US3] Red: write the input test in `frontend/tests/components/Composer.test.tsx`
+  - Props `{ disabled, value, onChange, onSend }`. Shows `value`; typing calls `onChange`; submit calls `onSend` with trimmed text and does not clear the box; empty and over-4,000 notices still work.
+  - Verify: `(cd frontend && npx vitest run tests/components/Composer.test.tsx 2>&1 | grep -E 'FAIL|Failed to')`
+
+- [ ] T092 [US3] Make `frontend/src/components/Composer.tsx` controlled and pass `draft` from `frontend/src/components/ChatWindow.tsx`
+  - Verify: `(cd frontend && npx vitest run tests/components tests/App.signin.test.tsx && npx tsc --noEmit)`
+
+- [ ] T093 [US3] Red: write the wiring test in `frontend/tests/components/ChatWindow.session.test.tsx`
+  - With `useAuth` mocked: send, Retry, and "New chat" each call `ensureSession` first; when it resolves false nothing reaches `streamChat` or `clearConversation`; a `SessionExpiredError` calls `expireSession`; a non-null `checkError` is shown in an alert.
+  - Verify: `(cd frontend && npx vitest run tests/components/ChatWindow.session.test.tsx 2>&1 | grep -E 'FAIL|Failed to')`
+
+- [ ] T094 [US3] Pass `ensureSession` and `expireSession` into `useChat` in `frontend/src/components/ChatWindow.tsx`, and show `checkError` in `frontend/src/components/AccountHeader.tsx`
+  - Verify: `(cd frontend && npx vitest run tests/components && npx tsc --noEmit)`
+
+- [ ] T095 [US3] Red: write the loading screen test in `frontend/tests/App.restore.test.tsx`
+  - Pending `me`: only `role="status"` "Checking your sign-in…", no form, no chat. Rejected: the restore error and a "Retry" button, no chat, no form; Retry works.
+  - Verify: `(cd frontend && npx vitest run tests/App.restore.test.tsx 2>&1 | grep -E 'FAIL|Failed to')`
+
+- [ ] T096 [US3] Render the busy and restore-error states in `frontend/src/App.tsx`
+  - Verify: `(cd frontend && npx vitest run tests/App.restore.test.tsx && npx tsc --noEmit)`
+
+- [ ] T097 [US3] Red: write the overlay test in `frontend/tests/App.expiry.test.tsx`
+  - After a chat, make `me` return null and send: a dialog says "Your session has expired. Please sign in again." with the sign-in form focused on Email; the chat's container has `hidden` and `inert`, and its text is not visible.
+  - Same user signs in: transcript and draft are back and `#composer-input` has focus. Another user signs in: empty chat, empty box.
+  - Verify: `(cd frontend && npx vitest run tests/App.expiry.test.tsx 2>&1 | grep -E 'FAIL|Failed to')`
+
+- [ ] T098 [US3] Add the expiry overlay in `frontend/src/App.tsx`
+  - `const chatUser = user ?? expiredUser`. Always render the chat in the same wrapper: `<div hidden={status !== 'signedIn'} inert={status !== 'signedIn'}><ChatWindow key={chatUser.id} /></div>`.
+  - When signed out with `expiredUser`, render the forms in a `role="dialog"` `aria-modal="true"` container with the message and `autoFocus`; move focus to `#composer-input` when it closes. Without `expiredUser`, render the full-screen forms.
+  - Verify: `(cd frontend && npx vitest run && npx tsc --noEmit)`
+
+- [ ] T099 [US3] Style the forms, account header, and overlay in `frontend/src/styles.css`
+  - Reuse the existing colors and spacing; visible focus outlines; keep `[hidden]` hidden even where a class sets `display`.
+  - Verify: `(cd frontend && npm run build)`
+
+Checkpoint: cd backend && mvn -q -B test (Docker running)
+
+Checkpoint: cd frontend && npm test && npx tsc --noEmit
 
 ---
 
 ## Phase 6: User Story 4 - Keep Each User's Conversations Private (Priority: P1)
 
-**Goal**: Each conversation belongs to the user who first used its identifier. Other users get `404`. Visitors who are not signed in cannot use the chat.
+**Goal**: A conversation belongs to the user who first used its identifier; others get `404`.
 
-**Independent Test**: Two accounts. Account A sends a message with identifier X. Account B sends, continues, and clears X, and each request returns `404`. A signed-out request is refused.
+**Independent Test**: With two accounts, the second cannot read, continue, or clear the first one's conversation; anonymous calls get `401`.
 
-### Tests for User Story 4
+- [ ] T100 [US4] Red: write the mapping test in `backend/src/test/java/ai/caramel/support/web/ConversationNotFoundResponseTest.java`
+  - `new GlobalExceptionHandler().conversationNotFound()` returns status 404, JSON, code `CONVERSATION_NOT_FOUND`.
+  - Verify: `(cd backend && mvn -B test -Dtest=ConversationNotFoundResponseTest 2>&1 | grep -E 'COMPILATION ERROR|(Failures|Errors): [1-9]')`
 
-- [ ] T071 [US4] Create `backend/src/test/java/ai/caramel/support/web/ChatEndpointsAuthTest.java`. An unauthenticated `POST /api/chat` and `DELETE /api/chat/{id}` each return `401` `UNAUTHENTICATED`. The stream does not start, and the model is not called (FR-016, Constitution VI). Depends on T021.
-- [ ] T072 [US4] Create `backend/src/test/java/ai/caramel/support/chat/ConversationOwnershipTest.java`. User B's `POST` with A's identifier returns `404` `CONVERSATION_NOT_FOUND`, and the model is not called. User B's `DELETE` of A's identifier returns `404`, and A's conversation is intact. User B's `DELETE` of an unused UUID returns the same `404`. The owner's `DELETE` returns `204` and releases the binding. After that, B can start an empty conversation. Two users racing for a new identifier produce exactly one owner (atomic binding, research A-10). The spec mentions reading a conversation, but no read endpoint exists, so only continue and clear are tested (see Open decisions). Depends on T023.
-- [ ] T073 [US4] Update the existing chat tests to pass a user ID, using the new signatures from T079: `backend/src/test/java/ai/caramel/support/chat/ChatServiceStreamTest.java`, `chat/ChatServiceFailureTest.java`, `chat/ConversationIsolationTest.java`, `chat/MemoryWindowTest.java`, `chat/ConversationExpiryTest.java`, and `web/ClearConversationTest.java`. In `ConversationIsolationTest`, the same identifier used by two users at different times must not share memory (FR-018). In `ConversationExpiryTest`, clearing is by owner, not by identifier alone. Depends on T072.
-- [ ] T074 [P] [US4] Create `backend/src/test/java/ai/caramel/support/chat/ChatLayerHasNoSecurityImportsTest.java`. It fails if any file under `chat/` imports `org.springframework.security` (Constitution V).
-- [ ] T075 [P] [US4] Create `frontend/tests/api/chatClient.ownership.test.ts`. Tests: a `404` with `CONVERSATION_NOT_FOUND` shows "This conversation is no longer available. Please start a new chat."; "New chat" sends `DELETE` only for the current user's conversation (FR-019).
+- [ ] T101 [US4] Create `backend/src/main/java/ai/caramel/support/chat/ConversationNotFoundException.java` and map it in `web/GlobalExceptionHandler.java`
+  - Model it on `ConversationBusyException`. Handler method `conversationNotFound()`.
+  - Verify: `(cd backend && mvn -q -B test -Dtest=ConversationNotFoundResponseTest)`
 
-### Implementation for User Story 4
+- [ ] T102 [US4] Red: write the required test `CrossUserConversationTest` in `backend/src/test/java/ai/caramel/support/web/CrossUserConversationTest.java`
+  - Annotations as T029; users A and B via `signedIn`. A completes a turn on identifier X.
+  - **Read**: B `GET /api/chat/X` gives 404 `CONVERSATION_NOT_FOUND` with none of A's text, email, or id.
+  - **Continue**: B `POST` with X, and with X in upper case, gives 404, no async, no new model call; also 404 (not 409) while A's turn is in flight. A's next prompt still holds the history.
+  - **Delete**: B `DELETE X` gives the same 404 body as `DELETE` of an unused UUID; A can still continue with history.
+  - A `DELETE X` gives 204; then B `POST X` gives a stream whose prompt has nothing of A's.
+  - Verify: `(cd backend && mvn -B test -Dtest=CrossUserConversationTest 2>&1 | grep -E '(Failures|Errors): [1-9]')`
 
-- [ ] T076 [P] [US4] Create `backend/src/main/java/ai/caramel/support/chat/ConversationNotFoundException.java`. It maps to `404` `CONVERSATION_NOT_FOUND` (plan Structure).
-- [ ] T077 [P] [US4] Update `backend/src/main/java/ai/caramel/support/chat/ChatErrorCode.java` to add `UNAUTHENTICATED`, `CSRF_INVALID`, and `CONVERSATION_NOT_FOUND`. Update `chat/ChatErrorMapper.java` to map them.
-- [ ] T078 [US4] Update `backend/src/main/java/ai/caramel/support/chat/ConversationRegistry.java`. Store `ownerUserId` on each entry. The first accepted request binds it atomically with `computeIfAbsent`. A different user gets `ConversationNotFoundException`. The binding is released on the owner's `DELETE` and by idle expiry. Sign-out does not release it (data-model, Conversation ownership binding). Depends on T072, T076.
-- [ ] T079 [US4] Update `backend/src/main/java/ai/caramel/support/chat/ChatService.java`: `stream(userId, conversationId, message)` and `clear(userId, conversationId)`. Memory key is `<userId>:<conversationId>` (data-model). The service receives a plain string ID and does not import Spring Security (Constitution V). Depends on T078.
-- [ ] T080 [US4] Update `backend/src/main/java/ai/caramel/support/chat/ConversationExpiryTask.java` to release bindings by owner (plan Structure). Depends on T078.
-- [ ] T081 [US4] Update `backend/src/main/java/ai/caramel/support/web/ChatController.java`: read the user ID from the `AuthenticatedUser` principal before the stream starts, and pass only the string ID to the service. `DELETE` of an unknown identifier returns `404` (data-model, Rules). Depends on T079.
-- [ ] T082 [US4] Update `backend/src/main/java/ai/caramel/support/web/GlobalExceptionHandler.java` to map `ConversationNotFoundException` to `404` `CONVERSATION_NOT_FOUND`. Depends on T022, T076.
-- [ ] T083 [US4] Update `frontend/src/api/chatClient.ts` to map `404` to `CONVERSATION_NOT_FOUND`. Update `frontend/src/types/chat.ts` to add that code. Update `frontend/src/api/errorMessages.ts` with the fixed message. Depends on T065, T063.
-- [ ] T084 [US4] Update `frontend/src/hooks/useChat.ts`: on `CONVERSATION_NOT_FOUND`, show the message and offer "New chat"; "New chat" creates a new identifier and clears only the signed-in user's conversation (FR-019). Depends on T083.
+- [ ] T103 [US4] Red: write `backend/src/test/java/ai/caramel/support/chat/ConversationRegistryOwnerTest.java` and move `ConversationRegistryCommitTest.java` and `ConversationExpiryTest.java` to owner arguments
+  - API: `tryBeginTurn(userId, id)`, `endTurn(userId, id)`, `attachTurn(userId, id, turn)`, `commitTurn(userId, id, turn, write)`, `boolean remove(userId, id)`, `List<ConversationRegistry.Owned> idleBefore(cutoff)`, record `Owned(String userId, String conversationId)`.
+  - New cases: another user throws `ConversationNotFoundException`, also while a turn is in flight; their attach, end, and commit change nothing; their `remove` returns false; the owner's returns true and disposes the turn; 50 threads racing for a new id produce one owner.
+  - Expiry test: verify `clear(userId, id)`; add a case where `clear` throws `ConversationNotFoundException` and the task carries on.
+  - Verify: `(cd backend && mvn -B test -Dtest=ConversationRegistryOwnerTest 2>&1 | grep -E 'COMPILATION ERROR')`
 
-**Checkpoint**: Independent test passes. Cross-user requests return `404`, and signed-out requests are refused.
+- [ ] T104 [US4] Add the owner to `backend/src/main/java/ai/caramel/support/chat/ConversationRegistry.java`
+  - Entry gains a final owner, set atomically by `computeIfAbsent`; check the owner **before** the busy flag. Other methods ignore entries of other users.
+  - `remove`: one `computeIfPresent` that removes only the owner's entry; dispose the turn after it, outside the lock. Main code compiles again after T107.
+  - Verify: `grep -q 'public boolean remove(String userId, String conversationId)' backend/src/main/java/ai/caramel/support/chat/ConversationRegistry.java && grep -q 'record Owned(String userId, String conversationId)' backend/src/main/java/ai/caramel/support/chat/ConversationRegistry.java`
 
----
+- [ ] T105 [US4] Scope history by user in `backend/src/main/java/ai/caramel/support/chat/ChatService.java`
+  - `stream(String userId, String conversationId, String message)` and `clear(String userId, String conversationId)`. Lower-case the id (`Locale.ROOT`). Memory key `userId + ":" + id` for read, write, and clear.
+  - `clear` throws `ConversationNotFoundException` when `remove` returns false, before touching memory. Leave the reactive chain, deadlines, and thinking routing unchanged. No Spring Security import.
+  - Verify: `grep -q 'public void clear(String userId, String conversationId)' backend/src/main/java/ai/caramel/support/chat/ChatService.java && grep -q 'userId + ":" + ' backend/src/main/java/ai/caramel/support/chat/ChatService.java`
 
-## Phase 7: User Story 5 - Fair Usage and Brute-Force Protection (Priority: P2)
+- [ ] T106 [US4] Expire by owner in `backend/src/main/java/ai/caramel/support/chat/ConversationExpiryTask.java`
+  - Loop over `Owned` pairs; catch and ignore `ConversationNotFoundException`.
+  - Verify: `grep -q 'ConversationNotFoundException' backend/src/main/java/ai/caramel/support/chat/ConversationExpiryTask.java`
 
-**Goal**: The chat limit applies per user, not per address. Sign-in and sign-up are limited per address. Failed sign-ins for one account are slowed down.
+- [ ] T107 [US4] Pass the user ID and map `GET` in `backend/src/main/java/ai/caramel/support/web/ChatController.java`
+  - Both methods take `@AuthenticationPrincipal AuthenticatedUser user` and pass `user.id().toString()`, read before the stream starts.
+  - Add `@GetMapping("/{conversationId}")` that only throws `ConversationNotFoundException` (no format check, no history). Update the Javadoc about unknown `DELETE`.
+  - Verify: `(cd backend && mvn -q -B compile)`
 
-**Independent Test**: Two accounts on one address each send 20 messages within one minute, and both succeed. A 21st message from one account is refused with a retry time. Repeated wrong passwords for one account are delayed.
+- [ ] T108 [US4] Pass a user ID in `ChatServiceStreamTest.java`, `ChatServiceFailureTest.java`, `ChatServiceThinkingTest.java` under `backend/src/test/java/ai/caramel/support/chat/`
+  - Add `private static final String USER = "user-a";`; call `stream(USER, ...)`; read memory with `USER + ":" + conversationId`. Change no assertion otherwise.
+  - Verify: `(cd backend/src/test/java/ai/caramel/support/chat && test "$(grep -l 'String USER = ' ChatServiceStreamTest.java ChatServiceFailureTest.java ChatServiceThinkingTest.java | wc -l | tr -d ' ')" -eq 3 && ! grep -nE '\.(stream|get)\((CONVERSATION|conversation)[,)]' ChatService*Test.java)`
 
-### Tests for User Story 5
+- [ ] T109 [US4] Use user IDs and composite keys in `ConversationIsolationTest.java` and `MemoryWindowTest.java` under `backend/src/test/java/ai/caramel/support/chat/`
+  - Same pattern as T108. In `ConversationIsolationTest` add: user A uses an id, clears it, user B uses the same id; B's prompt has none of A's text.
+  - Verify: `grep -q '":"' backend/src/test/java/ai/caramel/support/chat/ConversationIsolationTest.java && grep -q '":"' backend/src/test/java/ai/caramel/support/chat/MemoryWindowTest.java`
 
-- [ ] T085 [P] [US5] Update `backend/src/test/java/ai/caramel/support/web/RateLimitFilterTest.java`. The chat limit is keyed by user ID. The 21st message from user A returns `429` with `Retry-After`, and user B on the same address still succeeds (FR-021, SC-009).
-- [ ] T086 [P] [US5] Create `backend/src/test/java/ai/caramel/support/web/AuthRateLimitFilterTest.java`. Sign-in is limited to 10 per minute per address, sign-up to 5 per hour, and reset requests to 5 per hour. Each refusal is `429` with `Retry-After`. The limit is per address only.
-- [ ] T087 [P] [US5] Create `backend/src/test/java/ai/caramel/support/auth/LoginThrottleTest.java`. The 5th failure in 15 minutes sets `blockedUntil` 30 seconds ahead. Each further failure doubles the delay, capped at 15 minutes. A success clears the entry. Registered and unregistered emails are tracked the same way. Entries with no failure in 15 minutes are purged. While `blockedUntil` is in the future, the password is not checked and the request gets `429` (data-model, Login throttle entry). See Open decisions on FR-023.
-- [ ] T088 [P] [US5] Create `frontend/tests/components/RetryTime.test.tsx`. The sign-in form, sign-up form, and chat each show the retry time from `retryAfterSeconds` on `429` (FR-030).
+- [ ] T110 [US4] Update `ClearConversationTest.java` and `ChatControllerStreamTest.java` under `backend/src/test/java/ai/caramel/support/web/`
+  - `ClearConversationTest`: memory key `USER.id() + ":" + conversation`; the unknown-id case now expects 404 (rename it).
+  - `ChatControllerStreamTest`: stub `stream(eq(USER.id().toString()), eq(CONVERSATION), eq("hi"))` and `stream(any(), any(), any())`. SSE assertions unchanged.
+  - Verify: `grep -q 'isNotFound' backend/src/test/java/ai/caramel/support/web/ClearConversationTest.java && grep -q 'any(), any(), any()' backend/src/test/java/ai/caramel/support/web/ChatControllerStreamTest.java`
 
-### Implementation for User Story 5
+- [ ] T111 [US4] Pass a user ID in `backend/src/test/java/ai/caramel/support/live/GuardrailEvalIT.java`, then run the whole suite
+  - Add a `USER` constant and call `chatService.stream(USER, ...)`. Do not run the eval itself.
+  - Verify: `(cd backend && mvn -q -B test)`
 
-- [ ] T089 [US5] Create `backend/src/main/java/ai/caramel/support/web/SlidingWindowLimiter.java`, extracted from `web/RateLimitFilter.java` (plan Structure, research A-11). Depends on T085.
-- [ ] T090 [US5] Update `backend/src/main/java/ai/caramel/support/web/RateLimitFilter.java` to key by authenticated user ID through `SlidingWindowLimiter`, with the default of 20 per minute. It must run after authentication, so the user is known. Depends on T089.
-- [ ] T091 [P] [US5] Create `backend/src/main/java/ai/caramel/support/web/AuthRateLimitFilter.java` with per-address limits on `login`, `register`, and the two reset paths, using the values in `AuthProperties` (T009). The client address follows the existing rule: the remote address, or the first `X-Forwarded-For` value only when `support.rate-limit.trust-forwarded-for` is on. Depends on T089.
-- [ ] T092 [P] [US5] Update `backend/src/main/java/ai/caramel/support/config/SupportProperties.java` for the per-user chat rate-limit key (plan Structure).
-- [ ] T093 [P] [US5] Create `backend/src/main/java/ai/caramel/support/auth/LoginThrottle.java`: keyed by normalized email, 5 failures in 15 minutes, delay from 30 seconds doubling to a 15-minute cap, cleared on success (research A-12).
-- [ ] T094 [US5] Update `backend/src/main/java/ai/caramel/support/auth/AuthService.java`: check `LoginThrottle` before the password, record failures, and return `RATE_LIMITED` with `retryAfterSeconds` while blocked. Depends on T045, T093.
-- [ ] T095 [P] [US5] Update `frontend/src/components/SignInForm.tsx` and `frontend/src/components/SignUpForm.tsx` to show the retry time from `RATE_LIMITED`. Depends on T049, T038.
+- [ ] T112 [P] [US4] Write the layering guard test `backend/src/test/java/ai/caramel/support/chat/ChatLayerHasNoSecurityImportsTest.java` (expected to pass at once)
+  - Walk `src/main/java/ai/caramel/support/chat/`; fail if any file contains `org.springframework.security` or `ai.caramel.support.auth`; also fail if no file was found.
+  - Verify: `(cd backend && mvn -q -B test -Dtest=ChatLayerHasNoSecurityImportsTest)`
 
-**Checkpoint**: Independent test passes. Limits apply per user and per address as specified.
+- [ ] T113 [US4] Red: write the frontend not-found test in `frontend/tests/components/ErrorBanner.notFound.test.tsx`
+  - `CONVERSATION_NOT_FOUND` shows its message with no "Retry". `streamChat` on a 404 with an unreadable body throws code `CONVERSATION_NOT_FOUND`. `clearConversation` resolves on a 404.
+  - Verify: `(cd frontend && npx vitest run tests/components/ErrorBanner.notFound.test.tsx 2>&1 | grep -E 'FAIL|Failed to')`
 
----
+- [ ] T114 [US4] Handle not-found in `frontend/src/components/ErrorBanner.tsx` and `frontend/src/api/chatClient.ts`
+  - Add the code to `NOT_RETRYABLE`; map a bodyless 404 to it.
+  - Verify: `(cd frontend && npx vitest run && npx tsc --noEmit)`
 
-## Phase 8: User Story 6 - Reset a Forgotten Password (Priority: P3) - GATED
+Checkpoint: cd backend && mvn -q -B test (Docker running)
 
-**Gate**: Starts only after an email provider is chosen (plan Decisions the user still owns, item 2). If no provider is chosen, skip this phase. Stories 1 to 5 are unaffected.
-
-**Goal**: A visitor requests a reset link by email, opens it once within 60 minutes, and sets a new password. Other sessions for the account end.
-
-**Independent Test**: Request a reset for a registered address, use the link, sign in with the new password, and confirm the same link is refused the second time.
-
-### Tests for User Story 6
-
-- [ ] T096 [US6] Create `backend/src/test/java/ai/caramel/support/auth/reset/PasswordResetServiceTest.java`. A token works once (`used_at` is set). A used token returns `RESET_TOKEN_INVALID`. A token is refused after 60 minutes (`MutableClock`, FR-026). A successful reset ends every session for the account and marks all outstanding tokens for the user as used. A new password must pass `PasswordPolicy`, and a listed common password is refused (FR-004). Depends on T012, T023.
-- [ ] T097 [P] [US6] Create `backend/src/test/java/ai/caramel/support/auth/reset/PasswordResetControllerTest.java`. The request endpoint returns `202` with the same body for registered and unregistered addresses. The confirm endpoint returns `204` on success. An invalid, used, or expired token returns `400` `RESET_TOKEN_INVALID` with one message for all three. A bad password returns `400` with field errors (contract).
-- [ ] T098 [P] [US6] Create `frontend/tests/components/ResetPasswordForm.test.tsx`. Tests: the forgot-password form shows the same confirmation whether or not the address is registered; the token is read from `#reset=<token>` and removed from the address bar; `RESET_TOKEN_INVALID` shows its message.
-
-### Implementation for User Story 6
-
-- [ ] T099 [US6] Add the `password_reset_tokens` table to `backend/src/main/resources/schema.sql`: `token_hash` (SHA-256 hex, primary key), `user_id` (UUID, foreign key to `users.id`), `expires_at` ("Issue time plus 60 minutes (FR-026)"), and `used_at` (timestamp with time zone, nullable, "Set when the token is used"). Depends on T007.
-- [ ] T100 [P] [US6] Create `backend/src/main/java/ai/caramel/support/auth/reset/PasswordResetTokenRepository.java`: insert, find by hash, mark used, mark all of a user's tokens used, and delete expired or used rows.
-- [ ] T101 [US6] Create `backend/src/main/java/ai/caramel/support/auth/reset/ResetMailer.java` (interface) and `SmtpResetMailer.java`. Send asynchronously so response time does not depend on whether the address is registered (research A-17). Read SMTP settings from `SMTP_HOST`, `SMTP_PORT`, `SMTP_USERNAME`, `SMTP_PASSWORD`, and `MAIL_FROM`. Add `spring-boot-starter-mail` to `backend/pom.xml`. Add the SMTP placeholders to `.env.example` (quickstart step 1).
-- [ ] T102 [P] [US6] Create `backend/src/main/java/ai/caramel/support/auth/SessionRegistry.java`: tracks session IDs by user and provides `endAllSessions(userId)` (FR-027). Its location under `auth/` is a choice made here; the plan does not name a package.
-- [ ] T103 [US6] Create `backend/src/main/java/ai/caramel/support/auth/reset/PasswordResetService.java`. Token: 32 random bytes from `SecureRandom`, URL-safe encoded, and only its SHA-256 hash is stored (research A-17). Expiry is 60 minutes. Single use. On confirm: apply `PasswordPolicy`, update the hash, mark tokens used, and end sessions through `SessionRegistry`. Depends on T099, T100, T101, T102, T096.
-- [ ] T104 [US6] Create `backend/src/main/java/ai/caramel/support/auth/reset/PasswordResetController.java`. `POST /api/auth/password-reset` returns `202` for any well-formed request. `POST /api/auth/password-reset/confirm` returns `204` or `400` `RESET_TOKEN_INVALID`. Depends on T103, T097.
-- [ ] T105 [P] [US6] Create `backend/src/main/java/ai/caramel/support/auth/reset/PasswordResetCleanupTask.java`: a daily `@Scheduled` job that deletes expired and used reset rows, so the table cannot grow without bound (data-model). Added beyond the plan's file list. Depends on T100.
-- [ ] T106 [P] [US6] Create `frontend/src/components/ForgotPasswordForm.tsx` with the same confirmation text for registered and unregistered addresses.
-- [ ] T107 [P] [US6] Create `frontend/src/components/ResetPasswordForm.tsx`. Reads the token from `#reset=<token>`, posts it to confirm, and removes the fragment from the address bar after reading (added beyond the plan, so the token does not stay in history). Depends on T098.
-- [ ] T108 [US6] Update `frontend/src/auth/authClient.ts` with the reset calls and `frontend/src/App.tsx` to choose the reset page from the URL fragment. Depends on T106, T107.
-
-**Checkpoint**: Independent test passes, or the phase is skipped and recorded as out of this release.
+Checkpoint: cd frontend && npm test && npx tsc --noEmit
 
 ---
 
-## Phase 9: Polish and cross-cutting concerns
+## Phase 7: User Story 5 - Rate Limits and Sign-In Throttle (Priority: P2)
 
-**Purpose**: Hardening, accessibility, and the checks that prove the success criteria.
+**Goal**: Chat limit per user; sign-in and sign-up limits per address and per email; growing delay after failures.
 
-- [ ] T109 [P] Create `backend/src/test/java/ai/caramel/support/auth/AuthLogLeakTest.java`. Capture the log while signing up, signing in, failing a sign-in, and signing out (and resetting, if built). Fail if the password, the session ID, the CSRF token, or a reset token appears (FR-024, SC-006, research A-16).
-- [ ] T110 [P] Extend `backend/src/test/java/ai/caramel/support/web/StreamingFlushTest.java`. An authenticated user's first SSE event is flushed before the stream ends. A sign-out during a reply does not corrupt the reply already in progress. If the stream is cut, update the SSE section of `contracts/chat-api-auth-changes.md` to say so (research A-14, Constitution IV gate).
-- [ ] T111 [P] Update `frontend/scripts/verify-no-secrets.mjs` to also scan `frontend/src/` and fail if it finds `localStorage` or `sessionStorage` (research A-16, Constitution VI).
-- [ ] T112 Run an accessibility review of the sign-in, sign-up, and session-expired dialog (and the reset forms, if built): keyboard only, a screen reader, and a password manager. Check labels, error announcements, focus order, and the dialog focus trap (SC-010, FR-029). Record the result in `specs/002-user-auth/quickstart.md` step 14.
-- [ ] T113 Confirm the session cookie works on `http://localhost` in Chrome and Firefox with the default `Secure` flag. Record the result in `specs/002-user-auth/research.md` A-8. If a browser rejects it, document `SESSION_COOKIE_SECURE=false` (quickstart step 5).
-- [ ] T114 Measure sign-in latency (SC-004, target 1 second including hashing) and the first chat token (SC-005, target 2 seconds) with the steps in `specs/002-user-auth/quickstart.md` step 9. Record the numbers in that file.
-- [ ] T115 Gate, blocked on the PostgreSQL decision (plan Decisions the user still owns, item 1): run `specs/002-user-auth/quickstart.md` step 12 against an empty PostgreSQL database, using `AUTH_DB_*` from `.env`. Tables are created, accounts survive a restart, and the old session is gone (FR-020, research A-9).
-- [ ] T116 Update `CLAUDE.md` for the auth layer: architecture, configuration (`SESSION_COOKIE_SECURE`, `AUTH_DB_*`, `SMTP_*`), and the new test classes. Correct the source-of-truth references from `prd.md` to `001-prd.md` and `002-prd-user-auth.md` (plan Constitution Check, Workflow).
-- [ ] T117 Run the full checks: `cd backend && mvn -q -B test`, `cd frontend && npm test`, `cd frontend && npx tsc --noEmit`, `cd frontend && npm run build`, and `cd frontend && npm run verify:no-secrets`. All must pass (quickstart step 3, step 13).
-- [ ] T118 Run quickstart steps 4 to 10 and 14 to 15 end to end, and step 11 if the reset phase was built. Record the results in `specs/002-user-auth/quickstart.md`.
+**Independent Test**: Two users on one address each send 20 messages; the 21st is refused with a wait time; repeated wrong passwords are delayed.
 
-**Checkpoint**: All checks pass, and the success criteria in spec.md are measured.
+- [ ] T115 [US5] Red: write the settings test in `backend/src/test/java/ai/caramel/support/config/AuthLimitPropertiesTest.java`
+  - `ApplicationContextRunner` as in `ReplyThinkingPropertiesTest`. Defaults: `rateLimit().signInPerMinute()` 10, `signUpPerHour()` 5, `signUpPerEmailPerHour()` 5; `auth().throttle()` `maxFailures()` 5, `window()` 15m, `initialDelay()` 30s, `maxDelay()` 15m.
+  - Verify: `(cd backend && mvn -B test -Dtest=AuthLimitPropertiesTest 2>&1 | grep -E 'COMPILATION ERROR|(Failures|Errors): [1-9]')`
+
+- [ ] T116 [US5] Add the limit settings to `SupportProperties.java`, `TestSettings.java`, `application.properties`, and `backend/src/test/resources/config/application.properties`
+  - `RateLimit`: after the two existing components add the three new ints (`@Min(1) @Max(10000)`, defaults above). `Auth`: add `@Valid @DefaultValue Throttle throttle`.
+  - Main properties: `support.rate-limit.sign-in-per-minute=10`, `sign-up-per-hour=5`, `sign-up-per-email-per-hour=5` (same prefix), `support.auth.throttle.max-failures=5`, `window=15m`, `initial-delay=30s`, `max-delay=15m` (same prefix).
+  - New test file (in `config/`, so it adds to the main file): only `support.rate-limit.sign-in-per-minute=1000` and `support.rate-limit.sign-up-per-hour=1000`, so other tests are not blocked from one address.
+  - Verify: `(cd backend && mvn -q -B test -Dtest='AuthLimitPropertiesTest,ReplyThinkingPropertiesTest')`
+
+- [ ] T117 [US5] Red: write the window test in `backend/src/test/java/ai/caramel/support/limit/SlidingWindowLimiterTest.java`
+  - API: `new SlidingWindowLimiter(int limit, Duration window, Clock clock)`, `long tryAcquire(String key)` (0 = admitted, else whole seconds to wait, rounded up), package-visible `int trackedKeys()`.
+  - Cases (`MutableClock`): limit, refusal, slide, independent keys, refused calls not counted, exactly `limit` admitted under 100 threads, idle keys purged after 256 calls once the window has passed.
+  - Verify: `(cd backend && mvn -B test -Dtest=SlidingWindowLimiterTest 2>&1 | grep -E 'COMPILATION ERROR|(Failures|Errors): [1-9]')`
+
+- [ ] T118 [US5] Create `backend/src/main/java/ai/caramel/support/limit/SlidingWindowLimiter.java`
+  - Extract the logic of `web/RateLimitFilter`. Admit inside `ConcurrentHashMap.compute` and purge with `computeIfPresent`, so a purge cannot lose an admission. Not a component.
+  - Verify: `(cd backend && mvn -q -B test -Dtest=SlidingWindowLimiterTest)`
+
+- [ ] T119 [US5] Red: key the limit by user in `backend/src/test/java/ai/caramel/support/web/RateLimitFilterTest.java`
+  - Set an `AuthenticatedUser` authentication in `SecurityContextHolder` per request; clear after each test.
+  - Keep the four behaviours, now per user: two users on one address are independent; one user on two addresses shares one allowance. Add: `POST /api/%63hat` is limited too; an anonymous request passes through.
+  - Verify: `(cd backend && mvn -B test -Dtest=RateLimitFilterTest 2>&1 | grep -E '(Failures|Errors): [1-9]')`
+
+- [ ] T120 [US5] Rewrite `backend/src/main/java/ai/caramel/support/web/RateLimitFilter.java` for per-user limits
+  - Same constructor. Match `POST /api/chat` with `PathPatternRequestMatcher` (decoded path). Key = user ID; use `SlidingWindowLimiter`; keep the 429 body and `Retry-After`.
+  - Verify: `(cd backend && mvn -q -B test -Dtest='RateLimitFilterTest,ApiKeyLeakTest,ChatControllerStreamTest')`
+
+- [ ] T121 [US5] Red: write the address limit test in `backend/src/test/java/ai/caramel/support/web/AuthRateLimitFilterTest.java`
+  - `@SpringBootTest` with properties `sign-in-per-minute=10`, `sign-up-per-hour=5` (full keys); MockMvc; a different `remoteAddr` per test.
+  - 11th sign-in and 6th sign-up: 429, `Retry-After`, `RATE_LIMITED`, "Too many attempts. Please wait and try again.", `retryAfterSeconds`. Refused even with a correct password. Another address unaffected. `post(URI.create("/api/auth/%6Cogin"))` is limited. A changing `X-Forwarded-For` does not evade the limit.
+  - Verify: `(cd backend && mvn -B test -Dtest=AuthRateLimitFilterTest 2>&1 | grep -E '(Failures|Errors): [1-9]')`
+
+- [ ] T122 [US5] Create `backend/src/main/java/ai/caramel/support/web/AuthRateLimitFilter.java` and `web/ClientAddress.java`
+  - `ClientAddress`: "the remote address, or the first `X-Forwarded-For` value only when `support.rate-limit.trust-forwarded-for` is on."
+  - Filter: `@Component OncePerRequestFilter`, two limiters (10 per minute sign-in, 5 per hour sign-up, from settings), decoded path match.
+  - Verify: `(cd backend && mvn -q -B test -Dtest='AuthRateLimitFilterTest,ChatControllerStreamTest')`
+
+- [ ] T123 [US5] Red: write the per-email sign-up test in `backend/src/test/java/ai/caramel/support/auth/SignUpEmailLimitTest.java`
+  - Five attempts for one email from different addresses (mix valid, weak password, duplicate, other letter case), then a sixth: 429 with `Retry-After`. Same for a never-registered email (five weak passwords).
+  - Verify: `(cd backend && mvn -B test -Dtest=SignUpEmailLimitTest 2>&1 | grep -E '(Failures|Errors): [1-9]')`
+
+- [ ] T124 [US5] Limit sign-up per email in `backend/src/main/java/ai/caramel/support/auth/AuthService.java`
+  - A `SlidingWindowLimiter` (1 hour) keyed by the trimmed lower-cased email, applied "before any other check" except a missing email. Refusal: `RATE_LIMITED`, "Too many attempts. Please wait and try again.", seconds. Log one line.
+  - In `AuthController`, set `Retry-After` for such a rejection.
+  - Verify: `(cd backend && mvn -q -B test -Dtest='SignUpEmailLimitTest,AuthControllerTest')`
+
+- [ ] T125 [US5] Red: write the throttle test in `backend/src/test/java/ai/caramel/support/auth/LoginThrottleTest.java`
+  - API: `new LoginThrottle(SupportProperties, Clock)`, `long tryReserve(email)` (0 = reserved), `failed`, `succeeded`, `release`.
+  - 5th failure in 15 minutes blocks 30 s; later failures 60, 120, 240, 480, 900, 900. Refused attempts neither count nor extend. While failures plus attempts in progress reach 5, refuse with 1 second; after a delay only one runs at a time. Success clears. The count survives until 15 minutes after a delay ends with no failure. `release` counts nothing. 100 parallel reservations admit 5. Over 100 attempts in 5 minutes, at most 5 run undelayed.
+  - Verify: `(cd backend && mvn -B test -Dtest=LoginThrottleTest 2>&1 | grep -E 'COMPILATION ERROR|(Failures|Errors): [1-9]')`
+
+- [ ] T126 [US5] Create `backend/src/main/java/ai/caramel/support/auth/LoginThrottle.java`
+  - `@Component`, per-email entries updated atomically, injected `Clock`, idle entries purged. State rules: `specs/002-user-auth/data-model.md`, "Login throttle entry".
+  - Verify: `(cd backend && mvn -q -B test -Dtest=LoginThrottleTest)`
+
+- [ ] T127 [US5] Red: write the endpoint throttle test in `backend/src/test/java/ai/caramel/support/auth/SignInThrottleTest.java`
+  - MockMvc, `@Primary MutableClock`. After 5 wrong passwords the next attempt, also with the correct one and another letter case of the email, is 429 with `Retry-After`. Unregistered emails behave identically. After the wait, one more failure gives a longer wait; after that wait the correct password gives 200 and clears. Five account store failures do not cause a delay.
+  - Verify: `(cd backend && mvn -B test -Dtest=SignInThrottleTest 2>&1 | grep -E '(Failures|Errors): [1-9]')`
+
+- [ ] T128 [US5] Apply the throttle in `AuthService.authenticate` in `backend/src/main/java/ai/caramel/support/auth/AuthService.java`
+  - Reserve before the password check; `succeeded`, `failed` (bad credentials), or `release` (any other exception). Refusal as in T124; log one line.
+  - Verify: `(cd backend && mvn -q -B test -Dtest='SignInThrottleTest,SignInTest')`
+
+- [ ] T129 [US5] Red: write the wait-time test in `frontend/tests/components/RetryTime.test.tsx`
+  - Both forms show "Too many attempts. Please wait and try again. Try again in 30 seconds." for `RATE_LIMITED` with 30.
+  - Verify: `(cd frontend && npx vitest run tests/components/RetryTime.test.tsx 2>&1 | grep -E 'FAIL|Failed to')`
+
+- [ ] T130 [US5] Show the wait time in `frontend/src/components/SignInForm.tsx` and `frontend/src/components/SignUpForm.tsx`
+  - Verify: `(cd frontend && npx vitest run tests/components && npx tsc --noEmit)`
+
+Checkpoint: cd backend && mvn -q -B test (Docker running)
+
+Checkpoint: cd frontend && npm test && npx tsc --noEmit
 
 ---
 
-## Dependencies and execution order
+## Phase 8: Polish and Cross-Cutting Concerns
+
+For the quickstart tasks (T137 to T139): write results under a `## Results` heading at the end of `specs/002-user-auth/quickstart.md`. Use a `mktemp -d` directory for cookie jars and logs, not the fixed `/tmp/caramel-*.jar` names. If `.env` has no `DB_PASSWORD`, export `DB_PASSWORD=caramel-local-dev` in the shell for both Compose and the backend; do not edit `.env`. If port 5432, 8082, or 5173 is held by something you did not start, wait and retry for up to 10 minutes, then record the step as `NOT RUN`. If any required step is `NOT RUN`, leave that task unchecked and report it.
+
+- [ ] T131 Write the log leak test `backend/src/test/java/ai/caramel/support/auth/AuthLogLeakTest.java` (expected to pass at once)
+  - Real port, `OutputCaptureExtension`. Sign up, chat, fail a sign-in, sign in, sign out, trigger a 409 sign-up. The log contains no password used, no `JSESSIONID` or `XSRF-TOKEN` value seen, and no "Using generated security password".
+  - If it fails, fix the main code.
+  - Verify: `(cd backend && mvn -q -B test -Dtest=AuthLogLeakTest)`
+
+- [ ] T132 [P] Extend `frontend/scripts/verify-no-secrets.mjs` to fail on browser storage in `frontend/src/`
+  - Also scan every file in `src/`; fail on `localStorage` or `sessionStorage`, naming the file. Keep the `dist/` checks. Update the success message.
+  - Verify: `(cd frontend && npm run build && npm run verify:no-secrets && printf '// localStorage\n' > src/zz_probe.ts && { ! npm run verify:no-secrets; }; r=$?; rm -f src/zz_probe.ts; exit $r)`
+
+- [ ] T133 [P] Update commands and rules in `CLAUDE.md`
+  - State that backend tests need a running Docker engine. List `docker compose up -d`, `docker compose ps`, `docker compose stop`, `docker compose down -v` (deletes accounts).
+  - Add `DB_URL`, `DB_USERNAME`, `DB_PASSWORD`, `SESSION_COOKIE_SECURE`; the `/api/auth` endpoints; chat needs a session and CSRF header; memory keyed by user and conversation; `chat` imports no security code; accounts survive restarts; password reset is out of scope; point to `specs/002-user-auth/`.
+  - Verify: `grep -q 'docker compose up -d' CLAUDE.md && grep -q 'DB_PASSWORD' CLAUDE.md && grep -q 'SESSION_COOKIE_SECURE' CLAUDE.md && grep -q 'specs/002-user-auth' CLAUDE.md`
+
+- [ ] T134 [P] Add database setup to "Run it locally" in `README.md`
+  - Set `DB_PASSWORD` in `.env`, run `docker compose up -d`, then sign up in the app.
+  - Verify: `grep -q 'DB_PASSWORD' README.md && grep -q 'docker compose up -d' README.md`
+
+- [ ] T135 [P] Use the final test class names in `specs/002-user-auth/quickstart.md` and `specs/002-user-auth/plan.md`
+  - `ChatEndpointsAuthTest` to `UnauthenticatedChatTest`; `ConversationOwnershipTest` to `CrossUserConversationTest`; `SessionCookieTest` to `SessionCookieFlagsTest`; for the hash-only requirement, `UserRepositoryTest` to `PasswordStorageTest`.
+  - Verify: `! grep -nE 'ChatEndpointsAuthTest|ConversationOwnershipTest|SessionCookieTest' specs/002-user-auth/quickstart.md specs/002-user-auth/plan.md && grep -q 'PasswordStorageTest' specs/002-user-auth/quickstart.md`
+
+- [ ] T136 Run all automated checks and the live smoke tests for `backend/` and `frontend/`
+  - Verify: `(cd backend && mvn -q -B test && mvn -B test -Dtest='ProviderSmokeIT,ThinkingSmokeIT') && (cd frontend && npm test && npx tsc --noEmit && npm run build && npm run verify:no-secrets)`
+
+- [ ] T137 Run quickstart steps 1 to 9 and record them in `specs/002-user-auth/quickstart.md`
+  - Start the database and backend in the background and remember what you started. Record under `### Steps 1-9`, including whether the secure cookie worked with `curl`. Never write cookie values, passwords, or keys into the file.
+  - Verify: `grep -q '^### Steps 1-9' specs/002-user-auth/quickstart.md`
+
+- [ ] T138 Run quickstart steps 12 to 15 and record them in `specs/002-user-auth/quickstart.md`
+  - Limits, restart, provider outage, database stop, latency, log scan. Restart only your own backend and this project's Compose service. Put the measured Argon2 time in research A-3.
+  - Verify: `grep -q '^### Steps 12-15' specs/002-user-auth/quickstart.md`
+
+- [ ] T139 Run quickstart steps 10, 11, and 16 in a browser and record them in `specs/002-user-auth/quickstart.md`
+  - Browser flow, expired and changed sessions, keyboard and screen reader review. Record each step as pass, fail, or `NOT RUN` with the reason; never record a step you did not do. Afterwards stop your servers and run `docker compose stop` only if you started the service; remove your temporary directory.
+  - Verify: `grep -q '^### Steps 10, 11, 16' specs/002-user-auth/quickstart.md`
+
+Checkpoint: cd backend && mvn -q -B test (Docker running)
+
+Checkpoint: cd frontend && npm test && npx tsc --noEmit
+
+---
+
+## Dependencies and Execution Order
 
 ### Phase dependencies
 
-- **Phase 1 (gate)**: No dependencies. T001 blocks everything else.
-- **Phase 2 (foundation)**: Depends on Phase 1. Blocks all user stories.
-- **Phases 3 to 8 (user stories)**: Each depends on Phase 2. In priority order: US1 and US2 first (MVP), then US3, US4, US5, and US6 (gated).
-- **Phase 9 (polish)**: Depends on the stories it checks. T115 also depends on the PostgreSQL decision.
+| Phase | Tasks | Depends on |
+|---|---|---|
+| 1 Setup | T001 to T010 | T001 blocks everything |
+| 2 Foundational | T011 to T034 | Phase 1; blocks all stories |
+| 3 US1 sign up | T035 to T055 | Phase 2 |
+| 4 US2 sign in and out | T056 to T076 | US1 (controller, provider, test client) |
+| 5 US3 restore and expiry | T077 to T099 | US2 |
+| 6 US4 private conversations | T100 to T114 | US3 (shares `ChatWindow`, `chatClient`); backend needs only Phase 2 |
+| 7 US5 limits | T115 to T130 | US2; per-user chat limit needs Phase 2 |
+| 8 Polish | T131 to T139 | All stories |
 
-### User story dependencies
+### Within a phase
 
-- **US1** (P1): needs Phase 2 only.
-- **US2** (P1): needs US1, because sign-in reuses the session and form code.
-- **US3** (P1): needs US2 (restore and sign-out), and the expiry UX reuses the sign-in form and dialog.
-- **US4** (P1): needs Phase 2 and the sign-in flow to test a second account. It does not need US3.
-- **US5** (P2): needs US4 for per-user chat limits and US2 for the sign-in throttle.
-- **US6** (P3): needs US2 and the email provider decision.
+Test, then code. Repository, then service, then controller. Backend, then the frontend that calls it. Tasks that edit the same file run in ID order.
 
-### Within each phase
+## Parallel Opportunities
 
-- Tests come before the code they cover, and must fail first.
-- Models and repositories before services. Services before controllers. Backend before the frontend that calls it.
-- Tasks that edit the same file are not marked `[P]`, and they run in ID order.
-
-## Parallel examples
-
-Phase 2, first wave (different files, no dependencies):
+Most tasks form test-then-code chains, so parallel work is limited. Safe sets:
 
 ```text
-T007 schema.sql
-T009 AuthProperties.java
-T010 AuthErrorCode.java, AuthApiError.java
-T011 EmailAddress.java and test
-T012 PasswordPolicy.java and test
-T013 common-passwords.txt
-T018 JsonAuthenticationEntryPoint.java
-T019 JsonAccessDeniedHandler.java
-T026 apiFetch.ts and T027 its test
+Phase 1:  T003 compose.yaml      | T004 .env.example
+Phase 3:  T035 password list     | T046 authClient test (frontend)
+Phase 6:  T112 layering guard    (after T111)
+Phase 8:  T132 secret scan | T133 CLAUDE.md | T134 README.md | T135 test names
 ```
 
-User Story 4, first wave:
+Per story, the backend chain and the frontend chain use separate files and can be split between two workers, as long as each chain stays in order: US1 T036 to T045 and T046 to T055; US2 T056 to T062 and T063 to T076; US3 T077 to T082 and T083 to T099; US4 T100 to T112 and T113 to T114; US5 T115 to T128 and T129 to T130.
 
-```text
-T074 ChatLayerHasNoSecurityImportsTest.java
-T075 chatClient.ownership.test.ts
-T076 ConversationNotFoundException.java
-T077 ChatErrorCode.java and ChatErrorMapper.java
-```
+## Implementation Strategy
 
-## Implementation strategy
-
-### MVP first (US1 and US2)
-
-1. Phase 1, Phase 2.
-2. Phase 3 (US1) and Phase 4 (US2).
-3. Stop and check: a new visitor can sign up, send a question, reload, sign out, and sign in again. This is the spec's MVP slice (plan phase 2).
-
-### Incremental delivery
-
-1. US3: sessions survive reloads, and expired drafts are kept.
-2. US4: conversations are private. This is the security-critical step; do not ship the chat to real users without it.
-3. US5: per-user limits and brute-force delays.
-4. US6: only if an email provider is chosen.
-5. Phase 9 before any public deployment.
+1. **MVP**: Phases 1 to 3. A visitor can sign up and chat. Stop and run the US1 independent test.
+2. Phase 4 and Phase 5 complete sign-in, sign-out, restore, and expiry.
+3. Phase 6 makes conversations private. Do not show the app to real users before it: until then any signed-in user can use any identifier.
+4. Phase 7 adds per-user limits and brute-force delays. Until then the chat limit is still per address and sign-in is unlimited.
+5. Phase 8 proves the success criteria.
 
 ## Notes
 
-- Phase 2 changes existing tests only enough to pass again. The chat service keeps its current signatures until US4 (T073).
-- Each `[US#]` task names a file and a rule from the plan, the spec, or research. Where a rule conflicts with the spec, the open decisions below apply.
-
-## Open decisions that affect these tasks
-
-These are not resolved by the plan. Each task below follows the plan's current design until the user decides.
-
-1. **FR-006 duplicate-email wording** (T030, T035): the spec and the 409 contract both reveal that an address is registered. The plan keeps this trade-off until email verification exists.
-2. **`EMAIL_UNAVAILABLE` for the 409** (T030, T035): this is the only code in the contract enum that fits the duplicate case. The contract does not name it. Confirm.
-3. **Draft location after expiry** (T059, T066, T067): the spec (User Story 3, scenario 3) says the draft is "still in the message box". The plan (A-18) keeps the failed message with Retry. Tasks follow the plan.
-4. **Correct sign-in during a delay** (T087): FR-023 does not say whether a correct password is accepted during a delay. Tasks follow the data model: refused with `429` without checking the password.
-5. **"Read" in ownership tests** (T072): the spec's ownership scenarios mention reading a conversation, but no read endpoint exists. Tests cover continue and clear only.
-6. **PostgreSQL host** (T115): blocks the production gate only.
-7. **Email provider** (Phase 8): blocks US6 only.
-8. **Bot sign-up mitigation** (plan, Decisions item 3): email verification, CAPTCHA, or an allow-list. Required before public deployment. This is a decision, not a task.
-
-## Added beyond the plan
-
-Each item below is in this file but not in the plan's text. Remove any the user rejects.
-
-- T043 and T053: `pageshow` re-check, because the back-forward cache can restore the chat DOM (spec US2, scenario 5).
-- T105: a daily cleanup of expired and used reset rows, from data-model.md. The plan's file list has no class for it.
-- T107: removes the reset token from the address bar after reading it.
-- T102: `SessionRegistry` is placed under `auth/`. The plan does not name its package.
-- T007: `password_hash` uses VARCHAR(255). The data model says "text".
-- Phase order: US3 comes before US4. The plan lists the expiry work after ownership, but also says phases follow priorities.
+- The four constitution-required tests: `UnauthenticatedChatTest` (T029), `PasswordStorageTest` (T039), `SessionCookieFlagsTest` (T041, T059), `CrossUserConversationTest` (T102). These names replace the ones in plan.md.
+- The security starters are added in Phase 2 (T015), not Phase 1, because adding them switches security on and would break the existing tests before the Phase 1 checkpoint.
+- Password reset is out of scope. Do not add endpoints, tables, mail settings, or screens for it.
