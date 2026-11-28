@@ -1,41 +1,53 @@
 <!--
 SYNC IMPACT REPORT (temporary scratch for human review; remove before committing)
 
-Version change: 2.0.0 → 2.1.0
-Bump rationale: MINOR. Feature 003 "thinking and answer bubbles" materially expands guidance in
-Principles III, IV, and V. No principle or rule is removed or redefined. The SSE change is
-additive: clients already have to ignore unknown event names (sse-events.md, client rule 3). The
-existing first-token latency bullet is kept; a new bullet says what counts as the first output.
+Version change: 2.1.0 → 2.2.0
+Bump rationale: MINOR. Feature 002 "user authentication" (refreshed) resolves open TODOs
+(including TODO(USER_STORE)) and adds technology constraints and one quality gate. No principle
+or rule is removed.
 
 Modified principles (no titles renamed):
-  - III. Grounded Support Persona → expanded. The guardrails also apply to thinking. The system
-    prompt must hold nothing that is unsafe to show to a customer.
-  - IV. Resilient, Streamed Provider Calls → expanded. Separate `thinking` SSE event; separate,
-    collapsible, accessible thinking bubble; thinking excluded from memory and later turns;
-    `support.reply.thinking.enabled` switch (default true); latency target applies to the first
-    visible output.
-  - V. Layered, Configuration-Driven Design → expanded. The SSE contract includes `thinking`;
-    001-prd.md Section 8 and sse-events.md must be updated before implementation.
-  - I, II, VI → unchanged.
+  - I. Scope Discipline → "Password reset by email (future)" added to the out-of-scope list.
+  - VI. Authenticated Access and Account Security → expanded. Server-side servlet session in the
+    HttpOnly cookie, no JWT; 8 hours idle and 7 days absolute; password reset out of scope for
+    this iteration (the reset-token rule stays for later delivery); per-IP sign-up limit of 5 per
+    hour as the baseline bot mitigation; email verification and CAPTCHA out of scope, to be
+    revisited before public deployment with open registration; user store is PostgreSQL 17.
+  - II, III, IV, V → unchanged.
+
+Changed sections:
+  - Technology and Configuration Constraints: PostgreSQL 17 in every environment; compose.yaml
+    with pgvector/pgvector:pg17; Testcontainers with the same image; no H2 or other embedded
+    database; Flyway-only schema changes; DDL auto-generation and schema auto-initialization off;
+    DB_URL, DB_USERNAME, DB_PASSWORD from .env. Replaces the "open decision" store wording.
+  - Development Workflow and Quality Gates: backend tests need a running Docker engine; CLAUDE.md
+    must say so and list the docker compose commands.
 
 Added sections: none. Removed sections: none.
 
 Follow-ups (not edited by this command):
-  - 001-prd.md Section 8: add the `thinking` event to the POST /api/chat description. Required
-    before implementation (Principle V).
-  - specs/001-tech-support-chat/contracts/sse-events.md: add `thinking` to the event grammar and
-    events, and align the server rules on first-token latency and timeout with "first visible
-    output". Required before implementation (Principle V).
-  - CLAUDE.md architecture notes: add the `thinking` event, the memory exclusion, the
-    configuration switch, and the "first visible output" latency wording.
+  - 002-prd-user-auth.md Section 13: record the answers for user store, session mechanism,
+    session lifetime, password reset, and email verification. The store MUST be recorded there
+    before implementation (Principle VI).
+  - 002-prd-user-auth.md, other text that now conflicts or is incomplete (Governance requires PRD
+    changes in the same change): Section 5 (password reset listed as in scope), Section 6
+    requirement 11, Section 8 (recommends an embedded development database), Section 9
+    (password-reset endpoints), Section 12 (email delivery risk), and the 5 per hour per-IP
+    sign-up limit (Sections 6 and 7).
+  - CLAUDE.md: state that backend tests need a running Docker engine and list the docker compose
+    commands; add PostgreSQL, Flyway, and the DB_* settings; add password reset to the
+    out-of-scope list; note that user accounts survive a restart.
+  - .env.example: add placeholders for DB_URL, DB_USERNAME, and DB_PASSWORD.
 
-Still open, carried over from 2.0.0 (002-prd-user-auth.md Section 13; not decided here):
-  - TODO(USER_STORE): durable store technology. Must be recorded in 002 before auth
-    implementation (Principle VI).
-  - Session mechanism and session lifetime. Principle VI requires only an HttpOnly cookie.
-  - Conversation ownership on restart: assumed process-local. Confirm.
-  - Open registration, email verification, password reset, anonymous trial, bot sign-up
-    mitigation, and social login readiness.
+Still open (not decided here):
+  - Production database hosting.
+  - Open registration or an allow-list (002 Section 13).
+  - Anonymous trial: Principle VI already requires sign-in for chat; 002 Section 13 still lists
+    the question.
+  - Social login readiness of the user model (social login itself stays out of scope).
+  - Whether the 5 per hour sign-up limit counts all attempts or only created accounts.
+  - Conversation ownership on restart: recorded as process-local; 002 Section 13 still asks for
+    confirmation.
   - Ratification date 2026-11-14 is an assumption (date of first adoption). Confirm.
 -->
 
@@ -62,6 +74,7 @@ the current task:
 - Multi-factor authentication.
 - Roles, permissions, teams, or organization accounts.
 - An admin UI for managing users.
+- Password reset by email (future).
 
 **Rationale**: Fixed scope keeps the MVP shippable and prevents speculative infrastructure. Auth is
 the one exclusion reversed in v2.0.0, and only for the scope in `002-prd-user-auth.md`.
@@ -171,20 +184,29 @@ changes.
 - Session credentials MUST be carried in an `HttpOnly`, `Secure`, `SameSite=Lax` (or stricter)
   cookie. Session tokens MUST NOT be stored in `localStorage` or `sessionStorage`. The `Secure`
   flag MAY be relaxed for local HTTP development, by configuration only.
+- The session MUST be a server-side servlet session carried by that `HttpOnly` cookie. JWT MUST
+  NOT be used.
+- A session MUST expire after 8 hours idle, and no later than 7 days after sign-in (absolute
+  lifetime), even if it stays active.
 - Because sessions are cookie-based, state-changing requests (`POST`, `DELETE`) MUST carry a valid
   CSRF token. A missing or invalid token MUST return `403`.
 - Sign-in failures MUST return the same message for an unknown email and for a wrong password.
   Sign-in and sign-up attempts MUST be rate limited per client IP address and per account. Failed
   sign-ins MUST trigger a lockout or increasing delay.
+- The baseline bot sign-up mitigation for now is a sign-up limit of 5 per hour per client IP
+  address. Email verification and CAPTCHA are out of scope, and both MUST be revisited before any
+  public deployment with open registration.
 - Chat usage MUST be rate limited per authenticated user, not per IP address.
 - A conversation MUST be bound to the user who first used its `conversationId`. Any other user's
   request for that conversation MUST return `404`, not `403`, so the response does not reveal that
   the ID exists.
 - Logs MUST NOT contain passwords, session identifiers, or reset tokens. Email addresses MAY be
-  logged only for security events. If password reset is delivered, reset tokens MUST be single-use
-  and time-limited.
-- User accounts MUST persist across backend restarts in a durable store. The store technology MUST
-  be recorded in `002-prd-user-auth.md` before implementation.
+  logged only for security events.
+- Password reset is out of scope for this iteration (Principle I). If password reset is delivered,
+  reset tokens MUST be single-use and time-limited.
+- User accounts MUST persist across backend restarts in a durable store, which is PostgreSQL 17
+  (see Technology and Configuration Constraints). The store technology MUST be recorded in
+  `002-prd-user-auth.md` before implementation.
 - Before merge, automated tests MUST cover: `401` for unauthenticated calls to both chat endpoints;
   `404` for cross-user read, continue, and delete; password storage as a hash only; and the session
   cookie's `HttpOnly` flag.
@@ -206,8 +228,19 @@ shared-NAT penalty of per-IP limits. Generic sign-in errors prevent account enum
 - Chat memory and conversation ownership bindings are process-local. A server restart clears them.
   This is an accepted MVP limitation, not a defect.
 - User accounts are the one durable data store in the MVP. They MUST persist across restarts
-  (Principle VI). Their store technology is an open decision in `002-prd-user-auth.md` and MUST
-  be recorded there before implementation.
+  (Principle VI) and MUST be stored in PostgreSQL 17 in every environment. This decision MUST be
+  recorded in `002-prd-user-auth.md` before implementation.
+- Local development MUST run the database from a Docker Compose file at the repository root
+  (`compose.yaml`), using the image `pgvector/pgvector:pg17`, so later features can use the vector
+  extension without changing images.
+- Automated tests MUST use Testcontainers with the same image. H2 and other embedded databases
+  MUST NOT be used.
+- The database schema MUST be created and changed ONLY by versioned Flyway migrations in
+  `backend/src/main/resources/db/migration` (`V1__...`, `V2__...`). Hibernate DDL auto-generation
+  and library schema auto-initialization MUST be turned off.
+- Database connection settings MUST come from `.env` (`DB_URL`, `DB_USERNAME`, `DB_PASSWORD`),
+  with placeholders in `.env.example`. Automated tests take their connection settings from
+  Testcontainers.
 
 ## Development Workflow and Quality Gates
 
@@ -219,6 +252,8 @@ shared-NAT penalty of per-IP limits. Generic sign-in errors prevent account enum
   data that the assistant has no source for.
 - Any change to authentication, sessions, or conversation ownership MUST include the automated
   tests listed in Principle VI.
+- Backend tests need a running Docker engine (Testcontainers). `CLAUDE.md` MUST say so and MUST
+  list the `docker compose` commands.
 - Pull requests MUST state how the change was verified.
 - Before any public deployment, rate limiting and abuse protection for the chat and auth endpoints
   MUST be decided and implemented. Per-user chat limits and per-IP plus per-account sign-in and
@@ -248,4 +283,4 @@ I through VI and with the Technology and Quality Gates sections. Each violation 
 waived in the pull request with a recorded reason. Any complexity beyond the PRDs MUST be justified
 in writing.
 
-**Version**: 2.1.0 | **Ratified**: 2026-11-14 | **Last Amended**: 2026-11-28
+**Version**: 2.2.0 | **Ratified**: 2026-11-14 | **Last Amended**: 2026-11-28
