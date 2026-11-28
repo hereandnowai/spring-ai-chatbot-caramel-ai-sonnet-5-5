@@ -46,6 +46,11 @@ Decided during this refresh. No one was available to answer questions, so each p
 - Q: What if sign-out is chosen while a reply is streaming? → A: The reply stops, nothing from it appears afterwards, and the turn is not remembered.
 - Q: What if sign-out or restoring the session fails because the service cannot be reached? → A: An error with a retry action is shown. The app does not claim the user is signed out, and does not show the chat while restoring has failed.
 
+Decided during planning (2026-11-28). No one was available to answer questions.
+
+- Q: A tab cannot tell a session that expired from one ended by sign-out in another tab. What does it do on its next request? → A: It treats both as expiry (FR-015): nothing is sent, the sign-in screen is shown, and the conversation stays hidden. The same user signing in sees it again; a different user gets a new chat (FR-037).
+- Q: Are two conversation identifiers that differ only in letter case the same identifier? → A: Yes. Otherwise another user could change the case of an identifier and be accepted instead of refused as "not found" (FR-017).
+
 ## User Scenarios & Testing *(mandatory)*
 
 ### User Story 1 - Create an Account and Start Chatting (Priority: P1)

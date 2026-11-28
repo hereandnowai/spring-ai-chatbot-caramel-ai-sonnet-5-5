@@ -2,43 +2,69 @@
 
 **Plan**: [plan.md](plan.md) | **Contracts**: [contracts/](contracts/) | **Data model**: [data-model.md](data-model.md)
 
-This is a validation guide. It describes how to prove the feature works end to end once it is built, and it contains no implementation code. Commands for the existing app are the ones in `CLAUDE.md`. The new files and settings named below do not exist yet.
+A validation guide: how to prove the feature works end to end once it is built. It contains no implementation code. The files and settings named below do not all exist yet. Steps marked **Gate** resolve an item that [research.md](research.md) marks **Unverified**; run them early.
 
-Steps marked **Gate** resolve an item that research marked **Unverified**. Run them early.
+Run commands from the repository root unless a step changes directory.
 
-## Prerequisites
+## 1. Prerequisites and configuration
 
-- Java 21, Maven 3.9, Node 22 (installed here: OpenJDK 21.0.13, Maven 3.9.12, Node 22.22.2).
-- Network access on the first build. No Spring Security, PostgreSQL driver, or Argon2 support jar is in the local Maven cache (research A-2).
-- A Google AI Studio key in `.env`, for steps that send a real chat message. Steps that only touch sign-up, sign-in, ownership, and limits use a stubbed model in automated tests and do not need it. The backend still refuses to start without a key, as in 001.
-- `curl` and `jq` for the HTTP checks.
-- For step 11 only: a local mail catcher that speaks SMTP (for example Mailpit) on port 1025.
+- Java 21 or newer, Maven 3.9, Node 22 or newer.
+- A running Docker engine with Docker Compose. It is needed for the development database and for backend tests.
+- Ports 5432, 8082, and 5173 free.
+- `curl`. `uuidgen` for step 7.
+- A Google AI Studio key for steps that send a real chat message. Automated tests use a stubbed model.
 
-## 1. Configure the new settings
+Add to `.env` (placeholders are in `.env.example`):
 
-Add these lines to `.env.example` as placeholders, then copy any you need into `.env`:
+| Variable | Value for local work |
+|----------|----------------------|
+| `GOOGLE_API_KEY` | your key, as before |
+| `DB_PASSWORD` | any local password. Required. |
+| `DB_USERNAME` | optional, default `caramel` |
+| `DB_URL` | leave commented out; default `jdbc:postgresql://localhost:5432/caramel` |
+| `SESSION_COOKIE_SECURE` | leave unset (`true`). Set `false` only if your browser or `curl` will not send a secure cookie over local HTTP. |
 
-- `AUTH_DB_URL`, `AUTH_DB_USER`, `AUTH_DB_PASSWORD`: used only when you point the app at PostgreSQL. Leave blank to use the embedded file database.
-- `SESSION_COOKIE_SECURE`: `true` by default. Set to `false` only for local HTTP when your browser or `curl` refuses a secure cookie.
-- `SMTP_HOST`, `SMTP_PORT`, `SMTP_USERNAME`, `SMTP_PASSWORD`, `MAIL_FROM`: used only by password reset (User Story 6).
+**Expected**: `.env` is still git-ignored, and `.env.example` holds no real value.
 
-**Expected**: `.env` is still git-ignored. `.env.example` has a placeholder for every new secret and no real value.
+## 2. Start the database, backend, and frontend (Gate)
 
-## 2. Gate: dependencies resolve and the encoder works
+```bash
+docker compose up -d
+docker compose ps
+```
+
+**Expected**: service `postgres` (image `pgvector/pgvector:pg17`) becomes `healthy`.
+
+Second terminal:
+
+```bash
+cd backend && mvn spring-boot:run 2>&1 | tee ../backend.log
+```
+
+**Expected**: it listens on 8082, the log shows Flyway applying `V1__create_users`, and Spring Boot does not start a second database (the service is already running). `backend.log` is git-ignored; steps 8 and 15 read it.
+
+```bash
+grep -i "generated security password" backend.log || echo "none (good)"
+```
+
+Third terminal:
+
+```bash
+cd frontend && npm run dev
+```
+
+**Expected**: the app is on `http://localhost:5173/`. `./run.sh` also works for the last two; with Docker running, the backend starts the database itself if it is stopped.
+
+## 3. Build and encoder (Gate)
 
 ```bash
 cd backend && mvn -q -B -DskipTests package
-```
-
-**Expected**: the build succeeds with the new dependencies. Then run the single test that exercises the password encoder (`PasswordEncoderTest`, written in the foundation phase):
-
-```bash
 cd backend && mvn -B test -Dtest=PasswordEncoderTest
 ```
 
-**Expected**: a 128-character password round-trips, and a password that differs only in its last character is rejected (this proves nothing is truncated, research A-3). If it fails, record why in `research.md` before continuing.
+**Expected**: the build resolves the new dependencies. A 128-character password round-trips, and one that differs only in its last character is refused (research A-3).
 
-## 3. Run all automated tests
+## 4. Automated tests
 
 ```bash
 cd backend && mvn -q -B test
@@ -46,146 +72,179 @@ cd frontend && npm test
 cd frontend && npx tsc --noEmit
 ```
 
-**Expected**: all pass. Live provider tests are skipped without a key, as before.
+**Expected**: all pass. One PostgreSQL container serves the whole backend run (watch `docker ps`). The live `*IT` classes are not part of this run; run them by name with `GOOGLE_API_KEY` exported, as `CLAUDE.md` describes.
 
-Tests that Constitution VI requires before merge, each runnable alone with `mvn -B test -Dtest=<Class>`:
+The four tests Constitution VI requires, each runnable with `mvn -B test -Dtest=<Class>` from `backend/`:
 
-| Requirement | Test class |
-|-------------|-----------|
-| `401` for unauthenticated calls to both chat endpoints | `ChatEndpointsAuthTest` |
-| `404` for another user's read, continue, and delete | `ConversationOwnershipTest` |
-| Password stored as a hash only | `UserRepositoryTest` |
-| Session cookie is `HttpOnly` | `SessionCookieTest` |
+| Requirement | Test class | Manual check |
+|-------------|-----------|--------------|
+| `401` for unauthenticated calls to both chat endpoints | `ChatEndpointsAuthTest` | step 5 |
+| Session cookie is `HttpOnly` | `SessionCookieTest` | step 6 |
+| `404` for another user's read, continue, and delete | `ConversationOwnershipTest` | step 7 |
+| Password stored as a hash only | `UserRepositoryTest` | step 8 |
 
-## 4. Start the app
+## 5. Check 1: `401` on both chat endpoints
 
-```bash
-./run.sh 2>&1 | tee backend.log
-```
-
-Leave it running and use a second terminal for the next steps. The log is kept in `backend.log` for the scans in steps 4 and 13 (it is not committed; do not add it to version control).
-
-**Expected**: backend on port 8082 and frontend on port 5173. The backend log does not contain "Using generated security password" (research A-15):
+Define the helpers used from here on:
 
 ```bash
-grep -i "generated security password" backend.log || echo "none (good)"
+B=http://localhost:8082
+A=/tmp/caramel-a.jar; C=/tmp/caramel-b.jar; rm -f $A $C
+token() { awk '$6=="XSRF-TOKEN"{print $7}' "$1"; }
+CID=$(uuidgen | tr 'A-Z' 'a-z')
 ```
-
-## 5. Gate: session cookie and CSRF cookie
 
 ```bash
-curl -si -c /tmp/a.jar http://localhost:8082/api/auth/me
+curl -si -c $A -b $A $B/api/auth/me
+curl -si -b $A -H "X-XSRF-TOKEN: $(token $A)" -H 'Content-Type: application/json' \
+  -d "{\"conversationId\":\"$CID\",\"message\":\"hi\"}" $B/api/chat
+curl -si -b $A -X DELETE -H "X-XSRF-TOKEN: $(token $A)" $B/api/chat/$CID
+curl -si -H 'Content-Type: application/json' \
+  -d "{\"conversationId\":\"$CID\",\"message\":\"hi\"}" $B/api/chat
+curl -si -X DELETE $B/api/chat/$CID
 ```
 
-**Expected**: status `401`, body code `UNAUTHENTICATED`, no `WWW-Authenticate` header, and a `Set-Cookie: XSRF-TOKEN=...` header. This proves a visitor gets a CSRF token (research A-5).
+**Expected**: every call answers `401` with code `UNAUTHENTICATED`, with and without a token. No `WWW-Authenticate`, no redirect, no `Set-Cookie: JSESSIONID`, no event stream. The first call sets `XSRF-TOKEN`.
 
-Register a user. Read the token from the jar first, then send it back:
+## 6. Check 2: `HttpOnly` session cookie (Gate)
 
 ```bash
-TOKEN=$(awk '$6=="XSRF-TOKEN"{print $7}' /tmp/a.jar)
-curl -si -b /tmp/a.jar -c /tmp/a.jar -H "X-XSRF-TOKEN: $TOKEN" -H 'Content-Type: application/json' \
-  -d '{"email":"Ana@Example.com","password":"correct-horse-battery-staple-42"}' \
-  http://localhost:8082/api/auth/register
+curl -si -b $A -c $A -H "X-XSRF-TOKEN: $(token $A)" -H 'Content-Type: application/json' \
+  -d '{"email":"Ana@Example.com","password":"correct-horse-battery-staple-42"}' $B/api/auth/register
 ```
 
-**Expected**: `201`, body `{ "id": "...", "email": "ana@example.com" }` (lower case), and a `Set-Cookie` for the session containing `HttpOnly`, `SameSite=Lax`, and, unless you relaxed it, `Secure`. If `curl` does not send a secure cookie over HTTP, set `SESSION_COOKIE_SECURE=false` and restart. Record whether Chrome and Firefox accepted the secure cookie on `http://localhost` (research A-8).
+**Expected**: `201`, body `{"id":"...","email":"ana@example.com"}`, a `Set-Cookie: JSESSIONID=...` with `HttpOnly`, `SameSite=Lax`, and `Secure` (unless relaxed), and a new `XSRF-TOKEN` cookie. The session ID is not in the body.
 
-## 6. CSRF and protected endpoints
+Then confirm the cookie is sent back: `curl -si -b $A -c $A $B/api/auth/me` answers `200`. If it answers `401`, set `SESSION_COOKIE_SECURE=false`, restart the backend, and record that here.
 
-Using the jar from step 5, and a new conversation identifier `CID=$(uuidgen)`:
+Create the second user the same way, using jar `$C` (call `me` first to get its token), with `bo@example.com` and the **same password**.
 
-| Check | Command outline | Expected |
-|-------|-----------------|----------|
-| No session | `POST /api/chat` with a fresh jar and a valid token | `401 UNAUTHENTICATED` |
-| No CSRF header | `POST /api/chat` with the session jar, no `X-XSRF-TOKEN` | `403 CSRF_INVALID` |
-| Valid | `POST /api/chat` with session and header, body `{conversationId, message}` | `200`, `text/event-stream` |
-| Delete, no session | `DELETE /api/chat/$CID` with a fresh jar | `401` |
-| Sign-in wrong password | `POST /api/auth/login` with a wrong password | `401 INVALID_CREDENTIALS`, message "Email or password is incorrect" |
-| Sign-in unknown email | `POST /api/auth/login` with an unregistered email | Same status, code, and message as the row above |
+## 7. Check 3: another user gets `404` (read, continue, delete)
 
-After a sign-in the token changes. Re-read the jar before the next call (research A-5).
+| Step | Call | Expected |
+|------|------|----------|
+| 1 | User A `POST /api/chat` with `CID`: "My project is called Falcon." | `200`, event stream ending in `done` |
+| 2 | User B `GET /api/chat/$CID` | `404 CONVERSATION_NOT_FOUND`, nothing about A |
+| 3 | User B `POST /api/chat` with `CID` | `404`, no stream |
+| 4 | User B `POST /api/chat` with `CID` in upper case | `404` |
+| 5 | User B `DELETE /api/chat/$CID` | `404` |
+| 6 | User B `DELETE /api/chat/<unused uuid>` | `404`, the same body as step 5 |
+| 7 | User A asks "What is my project called?" on `CID` | The answer uses step 1 |
+| 8 | User A `DELETE /api/chat/$CID` | `204` |
+| 9 | User B `POST /api/chat` with `CID`: "What is my project called?" | `200`, with no knowledge of step 1 |
 
-## 7. Primary flow in the browser (SC-003, User Stories 1 to 3)
+```bash
+curl -si -b $A -H "X-XSRF-TOKEN: $(token $A)" -H 'Content-Type: application/json' \
+  -d "{\"conversationId\":\"$CID\",\"message\":\"My project is called Falcon.\"}" $B/api/chat
+curl -si -b $C $B/api/chat/$CID
+curl -si -b $C -X DELETE -H "X-XSRF-TOKEN: $(token $C)" $B/api/chat/$CID
+```
 
-1. Open `http://localhost:5173/`. **Expected**: the sign-in screen, no chat (FR-031).
-2. Choose "Sign up", enter a valid email and a password of 12 or more characters. **Expected**: the chat opens without a page reload (FR-009).
-3. Send "How do I handle a 429 error?". **Expected**: the reply starts within 2 seconds (SC-005).
-4. Reload the page. **Expected**: still signed in, a new empty chat (FR-010). The conversation resets on reload, as in 001.
-5. In the browser developer tools, open the cookies. **Expected**: the session cookie is marked `HttpOnly`. Local storage and session storage hold nothing from this app.
-6. Choose "Sign out". **Expected**: the sign-in screen replaces the chat. Press the browser Back button. **Expected**: no chat content (User Story 2, scenario 5).
-7. Sign up with the same email again. **Expected**: a neutral message that does not confirm the address is registered, and no second account (FR-006).
+## 8. Check 4: password stored only as a hash
 
-Time steps 2 to 3 with a stopwatch. **Expected**: under 3 minutes in total.
+```bash
+docker compose exec postgres sh -c 'psql -U "$POSTGRES_USER" -d "$POSTGRES_DB" -c "select email, password_hash from users"'
+grep -F 'correct-horse-battery-staple-42' backend.log || echo "none (good)"
+```
 
-## 8. Ownership between two users (User Story 4, SC-001, SC-002)
+**Expected**: each hash starts with `{argon2@SpringSecurity_v5_8}$argon2id$`, the two users with the same password have different values, and the readable password is nowhere in the table or the log.
 
-Use two jars, `/tmp/a.jar` and `/tmp/b.jar`, one signed-in user each, and a shared `CID`.
+## 9. CSRF, sign-in errors, sign-out (Gate)
 
-| Step | Expected |
-|------|----------|
-| User A `POST /api/chat` with `CID` | `200` |
-| User B `POST /api/chat` with the same `CID` | `404 CONVERSATION_NOT_FOUND`, and the model is not called |
-| User B `DELETE /api/chat/$CID` | `404`, and A's conversation is intact |
-| User A sends a follow-up on `CID` that refers to the first message | The reply uses the earlier context |
-| User A `DELETE /api/chat/$CID` | `204` |
-| User B `POST /api/chat` with `CID` | `200`, and the reply has no context from A |
-| User B `DELETE /api/chat/<unused uuid>` | `404`, the same response as the not-owned case |
+| Check | Expected |
+|-------|----------|
+| Signed in, `POST /api/chat` or `DELETE` without `X-XSRF-TOKEN` | `403 CSRF_INVALID` |
+| `register` or `login` without the header | `403 CSRF_INVALID` |
+| `login`, wrong password | `401 INVALID_CREDENTIALS`, "Email or password is incorrect" |
+| `login`, unregistered email | Same status, code, and message |
+| `register` with `ana@example.com` again | `409 EMAIL_UNAVAILABLE`, neutral message |
+| `register` with 11 characters, 129 characters, or a listed common password | `400 WEAK_PASSWORD` with a `password` field error |
+| `logout` with the session and token | `204`, cookies cleared |
+| Reuse the signed-out session ID on `me` and on `logout` | `401` |
 
-## 9. Gate: latency (SC-004, SC-005)
+Sign in again before continuing, and re-read the token from the jar: it changes at sign-in.
 
-- Time a sign-in: `curl -s -o /dev/null -w '%{time_total}\n' ... /api/auth/login`. **Expected**: under 1 second, including hashing.
-- Time one password hash through the encoder test output or a log line at `DEBUG` in the test only. **Expected**: about 250 ms or less. If it is slower, lower the Argon2 memory setting and record the value in `research.md` A-3.
-- Send 10 chat messages as a signed-in user and note the time to the first token. **Expected**: at least 9 of 10 under 2 seconds, the same target as 001.
+## 10. Browser flow (US1 to US3, SC-003)
 
-## 10. Limits and throttle (User Story 5, SC-008, SC-009)
+1. Open `http://localhost:5173/`. A busy indicator, then the sign-in screen with the disabled text "Contact support to reset your password" and no "Forgot password?" link.
+2. Switch to sign-up and back (no reload). Sign up with a new address. The chat opens; the header shows the email, "Sign out", and "New chat".
+3. Send "How do I handle a 429 error?". Output starts within about 2 seconds.
+4. Reload. Still signed in, new empty chat.
+5. Developer tools: `JSESSIONID` is `HttpOnly`; local and session storage hold nothing from this app. Record whether Chrome and Firefox accepted the secure cookie on `http://localhost` (research A-8).
+6. Sign out. The sign-in screen replaces the chat. Press Back: no conversation content.
 
-1. Per-user limit: as user A, send 21 messages within a minute. **Expected**: the 21st gets `429` with `Retry-After`.
-2. Shared network: from the same address, as user B, send a message right after. **Expected**: it succeeds, because the limit is per user, not per address.
-3. Throttle: send 6 wrong passwords for one email within a minute, then the correct password. **Expected**: from the sixth attempt on, `429` with `Retry-After`, and the correct password is also refused until the delay passes. The wait grows with each further failure and never exceeds 15 minutes.
-4. Same check with an unregistered email. **Expected**: the same responses, so the throttle does not reveal registration.
-5. Address limit: send 6 sign-up requests within an hour from one address. **Expected**: the sixth gets `429`.
+**Expected**: steps 2 to 6 finish in under 3 minutes without errors.
 
-## 11. Password reset (User Story 6, only if built)
+## 11. Expired and changed sessions (Gate)
 
-Start a local mail catcher on port 1025 and set `SMTP_HOST=localhost`, `SMTP_PORT=1025`.
+Restart the backend with a one-minute idle limit:
 
-1. Request a reset for a registered email and for an unregistered email. **Expected**: both return `202` with the same body, and similar response times.
-2. Open the mail for the registered address. **Expected**: a link whose token is after `#` in the URL.
-3. Open the link, enter a new valid password. **Expected**: success, and every existing session of that user is ended (reload another browser signed in as that user: it returns to sign-in).
-4. Open the same link again. **Expected**: refused with the single "invalid or expired" message.
-5. Request another link and wait past 60 minutes (or advance the test clock in the automated test). **Expected**: refused.
-6. Check the backend log. **Expected**: no token and no link.
+```bash
+cd backend && SERVER_SERVLET_SESSION_TIMEOUT=1m mvn spring-boot:run
+```
 
-## 12. Gate: PostgreSQL
+| Scenario | Steps | Expected |
+|----------|-------|----------|
+| Draft kept | Sign in, chat once, wait over a minute, type a message, send | Sign-in overlay saying the session expired. No conversation content visible or reachable by Tab. Nothing sent. |
+| Same user returns | Sign in again | Transcript and draft are back; send works |
+| Retry and New chat while expired | Let it expire with a failed reply on screen, choose each | Overlay; nothing sent, nothing cleared |
+| Another user | Expire with a draft, sign in as a different user | Empty chat, no earlier messages, empty message box |
+| Expiry during a reply | Start a long reply just before the limit | The reply finishes; the next send shows the overlay |
+| Sign out in another tab | Two tabs, long reply in tab 1, sign out in tab 2 | Tab 1's reply finishes; its next action shows sign-in |
+| Account changed in another tab | Tab 1 holds user A's chat and a draft; in tab 2 sign out and sign in as B; send in tab 1 | Nothing sent; tab 1 shows an empty chat for B |
+| Sign out during a reply | Choose "Sign out" while streaming, then sign in again | The reply stopped and nothing from it appears (`SessionDuringStreamTest` checks memory) |
+| Service unreachable | Stop the backend, choose "Sign out", then reload | "Sign-out did not complete" with retry, still shown as signed in; after reload an error with Retry and no chat |
 
-Point `AUTH_DB_URL`, `AUTH_DB_USER`, and `AUTH_DB_PASSWORD` at an empty PostgreSQL database and restart.
+Restart the backend with the default timeout afterwards.
 
-**Expected**: tables are created on first start, sign-up works, and accounts survive a restart of the backend (FR-020). After the restart, the old session is gone: the browser returns to the sign-in screen, and the same email and password work.
+## 12. Limits and throttle (US5, SC-008, SC-009)
 
-## 13. Secret and log scan (SC-006)
+Restart the backend first to clear the in-memory counters.
+
+1. User A sends 21 messages within a minute: the 21st gets `429` with `Retry-After`.
+2. User B, from the same address, sends one: it succeeds.
+3. Six wrong passwords for one email within a minute: after the fifth, `429` with `Retry-After`, also for the correct password. After the wait, another failure gives a longer wait.
+4. The same with an unregistered email: the same answers.
+5. A sixth sign-up request within an hour from one address: `429`. (The per-email limit across addresses is covered by `AuthRateLimitFilterTest` and the auth service tests.)
+
+## 13. Restart and provider outage (SC-007, SC-012)
+
+1. `docker compose restart postgres` and restart the backend. The old browser session returns to sign-in, and the same email and password work.
+2. Start the backend with `GOOGLE_API_KEY=invalid` in the shell. Sign-up, sign-in, reload, and sign-out all work; sending a message shows the existing retry message.
+3. `docker compose stop postgres` while the backend runs. Sign-in shows a friendly error within a few seconds and can be retried after `docker compose start postgres`. The failures did not count toward the sign-in delay.
+
+## 14. Latency (Gate, SC-004, SC-005)
+
+- `curl -s -o /dev/null -w '%{time_total}\n'` on a correct sign-in: under 1 second, including hashing.
+- Time one hash in `PasswordEncoderTest`: about 250 ms or less. If slower, lower the Argon2 memory setting and record the value in research A-3.
+- Send 10 messages as a signed-in user: at least 9 show first output within 2 seconds.
+
+## 15. Secret and log scan (SC-006)
 
 ```bash
 cd frontend && npm run build && npm run verify:no-secrets
 ```
 
-**Expected**: passes. The script is extended in this feature to fail if the frontend source uses `localStorage` or `sessionStorage`.
-
-Then grep the backend log from steps 5 to 11:
+**Expected**: passes. The script now also fails if `frontend/src` mentions `localStorage` or `sessionStorage`.
 
 ```bash
-grep -F -e 'correct-horse-battery-staple-42' -e "$(awk '$6=="JSESSIONID"{print $7}' /tmp/a.jar)" backend.log || echo "none (good)"
+for jar in /tmp/caramel-a.jar /tmp/caramel-b.jar; do
+  for name in JSESSIONID XSRF-TOKEN; do
+    v=$(awk -v n="$name" '$6==n{print $7}' "$jar")
+    [ -n "$v" ] && grep -qF "$v" backend.log && echo "LEAK: $name from $jar"
+  done
+done
+grep -F 'correct-horse-battery-staple-42' backend.log || echo "no password (good)"
 ```
 
-**Expected**: no password, no session identifier, no CSRF token, and no reset token in the log.
+**Expected**: no `LEAK` line and no password.
 
-## 14. Accessibility (SC-010)
+## 16. Accessibility (SC-010)
 
-Using only the keyboard, complete sign-up, sign-in, and sign-out. With a screen reader on, submit the sign-in form with a wrong password.
+With the keyboard only, complete sign-up, sign-in, and sign-out. With a screen reader, submit a wrong password and an invalid sign-up.
 
-**Expected**: every field is reachable by Tab and has a label, the error is announced without moving focus away from the form, and a password manager offers to fill and save the credentials (the `autocomplete` values are `email`, `current-password`, and `new-password`).
+**Expected**: every field is labeled and reachable, errors are announced and shown next to their field, focus moves into the overlay and back, the disabled support text is read, and a password manager offers to fill and save (`email`, `current-password`, `new-password`).
 
-## 15. Expired session keeps the draft (User Story 3, FR-015)
+## Clean up
 
-Set `server.servlet.session.timeout` to a short value for this run (for example `1m`), sign in, send one message, wait for the timeout, then type and send a second message.
-
-**Expected**: a dialog says the session expired and offers sign-in, the chat and the failed message stay visible, and after signing in again as the same user the Retry action sends the message. Repeat, signing in as a different user. **Expected**: the old transcript is gone, a new conversation starts, and the unsent text is back in the message box.
+Stop the servers you started. `docker compose stop` keeps the accounts; `docker compose down -v` deletes them. Remove `/tmp/caramel-*.jar`.

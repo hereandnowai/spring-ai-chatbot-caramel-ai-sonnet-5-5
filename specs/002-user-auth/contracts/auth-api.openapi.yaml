@@ -1,19 +1,25 @@
 openapi: 3.0.3
 info:
   title: Caramel AI Tech Support Chat, Authentication API
-  version: 1.0.0
+  version: 1.1.0
   description: |
-    Draft contract matching 002-prd-user-auth.md section 9 and Constitution VI.
-    Changes to the existing chat endpoints are in chat-api-auth-changes.md.
+    Contract for feature 002, matching Constitution VI and 002-prd-user-auth.md section 9
+    (as updated by the first tasks of the plan). Changes to the existing chat endpoints are in
+    chat-api-auth-changes.md.
 
     Session and CSRF model:
-    - A successful register or login sets the session cookie (`HttpOnly`, `Secure`, `SameSite=Lax`).
-      The cookie is never readable by page scripts and never appears in a response body.
-    - The server sets a readable `XSRF-TOKEN` cookie on every response. Every POST and DELETE
-      MUST send its value in the `X-XSRF-TOKEN` header, or the server answers 403 CSRF_INVALID.
-      The token changes at sign-in, so clients read the cookie before each request.
+    - A successful register or login sets the session cookie (`HttpOnly`, `SameSite=Lax`, and
+      `Secure` unless configuration turns it off for local HTTP). The session identifier never
+      appears in a response body or a URL.
+    - The server sets a readable `XSRF-TOKEN` cookie when the request has none. Every POST and
+      DELETE MUST send its value in the `X-XSRF-TOKEN` header. The token changes at sign-in and
+      is cleared at sign-out, so clients read the cookie before each request.
     - The first call a client makes is GET /api/auth/me. It returns 401 for a visitor and still
       sets the XSRF-TOKEN cookie.
+    - A request with a missing or wrong token is answered 403 CSRF_INVALID when the caller is
+      signed in, and on register and login. From a caller who is not signed in, every other
+      endpoint answers 401 UNAUTHENTICATED.
+    - No response is a redirect or an HTML page, and no response carries `WWW-Authenticate`.
 servers:
   - url: http://localhost:8082
 security:
@@ -34,31 +40,45 @@ paths:
               $ref: '#/components/schemas/Credentials'
       responses:
         '201':
-          description: Account created. The response sets the session cookie.
+          description: Account created and signed in. Sets the session cookie and a new XSRF-TOKEN cookie.
           content:
             application/json:
               schema:
                 $ref: '#/components/schemas/Me'
         '400':
           description: >-
-            Validation failed. `fieldErrors` names each field (`email`, `password`). The message for
-            the common-password case asks the user to choose a different password.
+            `INVALID_REQUEST` (unreadable body, missing field, or malformed email) or
+            `WEAK_PASSWORD` (too short, too long, or on the common-password list). `fieldErrors`
+            names each field.
           content:
             application/json:
               schema:
-                $ref: '#/components/schemas/AuthApiError'
+                $ref: '#/components/schemas/ApiError'
+              example:
+                code: WEAK_PASSWORD
+                message: Choose a different password.
+                fieldErrors:
+                  - field: password
+                    message: Use at least 12 characters.
         '403':
           $ref: '#/components/responses/CsrfInvalid'
         '409':
           description: >-
-            An account with this email may already exist. The message is neutral: it does not say
-            that the address is registered, and points to sign-in and password reset.
+            `EMAIL_UNAVAILABLE`. The message does not confirm that the address is registered. It
+            directs the user to sign in, or to contact support to reset their password.
           content:
             application/json:
               schema:
-                $ref: '#/components/schemas/AuthApiError'
+                $ref: '#/components/schemas/ApiError'
+              example:
+                code: EMAIL_UNAVAILABLE
+                message: >-
+                  We couldn't create an account with this email. If you already have one, sign in,
+                  or contact support to reset your password.
         '429':
           $ref: '#/components/responses/RateLimited'
+        '500':
+          $ref: '#/components/responses/InternalError'
   /api/auth/login:
     post:
       summary: Sign in
@@ -74,45 +94,52 @@ paths:
               $ref: '#/components/schemas/LoginRequest'
       responses:
         '200':
-          description: Signed in. The response sets the session cookie and a new XSRF-TOKEN cookie.
+          description: Signed in. Sets the session cookie (new session ID) and a new XSRF-TOKEN cookie.
           content:
             application/json:
               schema:
                 $ref: '#/components/schemas/Me'
         '400':
-          description: Malformed body (missing field).
+          description: '`INVALID_REQUEST`: unreadable body or missing field.'
           content:
             application/json:
               schema:
-                $ref: '#/components/schemas/AuthApiError'
+                $ref: '#/components/schemas/ApiError'
         '401':
           description: >-
-            Email or password is incorrect. The code, message, status, and approximate response
-            time are the same for an unregistered email and a wrong password.
+            `INVALID_CREDENTIALS`. The status, code, message, and approximate response time are the
+            same for an unregistered email and a wrong password.
           content:
             application/json:
               schema:
-                $ref: '#/components/schemas/AuthApiError'
+                $ref: '#/components/schemas/ApiError'
+              example:
+                code: INVALID_CREDENTIALS
+                message: Email or password is incorrect
         '403':
           $ref: '#/components/responses/CsrfInvalid'
         '429':
           $ref: '#/components/responses/RateLimited'
+        '500':
+          $ref: '#/components/responses/InternalError'
   /api/auth/logout:
     post:
-      summary: Sign out and end the session on the server
+      summary: Sign out and end this browser's session on the server
       operationId: logout
       parameters:
         - $ref: '#/components/parameters/CsrfHeader'
       responses:
         '204':
-          description: Session ended. The session cookie is cleared.
+          description: >-
+            Session ended. Clears the session cookie and the XSRF-TOKEN cookie. Other sessions of
+            the same user are not affected, and conversation memory is not cleared.
         '401':
           $ref: '#/components/responses/Unauthenticated'
         '403':
           $ref: '#/components/responses/CsrfInvalid'
   /api/auth/me:
     get:
-      summary: The current user. Used to restore state after a page reload.
+      summary: The current user. Restores state after a reload and checks which account is signed in.
       operationId: me
       responses:
         '200':
@@ -123,76 +150,6 @@ paths:
                 $ref: '#/components/schemas/Me'
         '401':
           $ref: '#/components/responses/Unauthenticated'
-  /api/auth/password-reset:
-    post:
-      summary: Request a password reset email (User Story 6)
-      operationId: requestPasswordReset
-      security: []
-      parameters:
-        - $ref: '#/components/parameters/CsrfHeader'
-      requestBody:
-        required: true
-        content:
-          application/json:
-            schema:
-              type: object
-              required: [email]
-              properties:
-                email:
-                  type: string
-                  format: email
-      responses:
-        '202':
-          description: >-
-            Always returned for a well-formed request, whether or not the address is registered.
-            Response time does not depend on whether an email is sent.
-        '400':
-          description: Malformed body.
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/AuthApiError'
-        '403':
-          $ref: '#/components/responses/CsrfInvalid'
-        '429':
-          $ref: '#/components/responses/RateLimited'
-  /api/auth/password-reset/confirm:
-    post:
-      summary: Set a new password with a reset token (User Story 6)
-      operationId: confirmPasswordReset
-      security: []
-      parameters:
-        - $ref: '#/components/parameters/CsrfHeader'
-      requestBody:
-        required: true
-        content:
-          application/json:
-            schema:
-              type: object
-              required: [token, newPassword]
-              properties:
-                token:
-                  type: string
-                  description: From the emailed link. Single use, valid for 60 minutes.
-                newPassword:
-                  type: string
-                  minLength: 12
-                  maxLength: 128
-      responses:
-        '204':
-          description: Password changed. All sessions of the account are ended. The user signs in again.
-        '400':
-          description: >-
-            Password does not meet the rules (with `fieldErrors`), or the token is invalid, used,
-            or expired (code `RESET_TOKEN_INVALID`, one message for all three).
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/AuthApiError'
-        '403':
-          $ref: '#/components/responses/CsrfInvalid'
-        '429':
-          $ref: '#/components/responses/RateLimited'
 components:
   securitySchemes:
     sessionCookie:
@@ -205,24 +162,32 @@ components:
       name: X-XSRF-TOKEN
       in: header
       required: true
-      description: Value of the XSRF-TOKEN cookie. Missing or wrong value returns 403.
+      description: Value of the XSRF-TOKEN cookie.
       schema:
         type: string
   responses:
     Unauthenticated:
-      description: Not signed in, or the session has expired.
+      description: Not signed in, or the session has expired or ended.
       content:
         application/json:
           schema:
-            $ref: '#/components/schemas/AuthApiError'
+            $ref: '#/components/schemas/ApiError'
+          example:
+            code: UNAUTHENTICATED
+            message: Your session has expired. Please sign in again.
     CsrfInvalid:
-      description: The CSRF header is missing or does not match. Clients refresh it with GET /api/auth/me and retry once.
+      description: >-
+        `CSRF_INVALID`: the CSRF header is missing or does not match. Clients refresh the cookie
+        with GET /api/auth/me and retry once.
       content:
         application/json:
           schema:
-            $ref: '#/components/schemas/AuthApiError'
+            $ref: '#/components/schemas/ApiError'
     RateLimited:
-      description: Too many requests from this address, or too many failed sign-ins for this account.
+      description: >-
+        `RATE_LIMITED`. Sign-in: 10 per minute per client address, or the delay after repeated
+        failures for the email address. Sign-up: 5 per hour per client address and 5 per hour per
+        email address.
       headers:
         Retry-After:
           description: Seconds to wait before retrying.
@@ -231,7 +196,19 @@ components:
       content:
         application/json:
           schema:
-            $ref: '#/components/schemas/AuthApiError'
+            $ref: '#/components/schemas/ApiError'
+          example:
+            code: RATE_LIMITED
+            message: Too many attempts. Please wait and try again.
+            retryAfterSeconds: 30
+    InternalError:
+      description: >-
+        `INTERNAL_ERROR`, for example when the account store is unavailable. Nothing partial is
+        created, and a sign-in is not counted as failed. Safe to retry.
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ApiError'
   schemas:
     Credentials:
       type: object
@@ -247,7 +224,7 @@ components:
           minLength: 12
           maxLength: 128
           description: >-
-            12 to 128 characters, counted after Unicode normalization. No composition rules.
+            12 to 128 characters, counted after Unicode NFKC normalization. No composition rules.
             Must not be on the common-password list. Never returned or logged.
     LoginRequest:
       type: object
@@ -268,16 +245,17 @@ components:
         email:
           type: string
           format: email
-    AuthErrorCode:
+    ErrorCode:
       type: string
+      description: The codes these endpoints return.
       enum:
         - UNAUTHENTICATED
         - CSRF_INVALID
         - INVALID_CREDENTIALS
-        - VALIDATION_FAILED
         - EMAIL_UNAVAILABLE
+        - WEAK_PASSWORD
+        - INVALID_REQUEST
         - RATE_LIMITED
-        - RESET_TOKEN_INVALID
         - INTERNAL_ERROR
     FieldError:
       type: object
@@ -285,23 +263,25 @@ components:
       properties:
         field:
           type: string
-          enum: [email, password, newPassword]
+          enum: [email, password]
         message:
           type: string
-    AuthApiError:
+    ApiError:
       type: object
       required: [code, message]
+      description: The same body the chat endpoints use.
       properties:
         code:
-          $ref: '#/components/schemas/AuthErrorCode'
+          $ref: '#/components/schemas/ErrorCode'
         message:
           type: string
           description: Fixed, user-safe text. Never contains a password, token, or session value.
         retryAfterSeconds:
           type: integer
-          description: Present for RATE_LIMITED.
+          nullable: true
+          description: Set for RATE_LIMITED; null otherwise.
         fieldErrors:
           type: array
           items:
             $ref: '#/components/schemas/FieldError'
-          description: Present for VALIDATION_FAILED.
+          description: Present only for validation failures. Omitted otherwise.
