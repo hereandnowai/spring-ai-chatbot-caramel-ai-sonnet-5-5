@@ -570,29 +570,29 @@ result.
   - Write a line starting `SC-001:` with all figures, how many were at or under 2.0 s, and whether the 95% target is met. Do not change the target. Stop your process.
   - Expected: PASS.
   - Verify: grep -F "SC-001:" specs/003-thinking-answer-bubbles/validation.md
-- [ ] T080 Do the manual UI checks (quickstart section 4) and record them in specs/003-thinking-answer-bubbles/validation.md
+- [ ] T080 Do the manual UI checks (quickstart section 4) and record them in specs/003-thinking-answer-bubbles/validation.md SKIPPED (port busy: 8082 and 5173, 2026-11-28; all 11 rows recorded as NOT RUN)
   - Start the app, check port 5173 the same way as 8082, then `cd frontend && (node_modules/.bin/vite --port 5173 --strictPort > ../backend/target/vite.log 2>&1 & echo $! > ../backend/target/vite.pid)`.
   - One table row per check, `| UI-1 | PASS, FAIL, or NOT RUN | note |` through `UI-11`. Use a browser tool if you have one. Without a browser or screen reader, record `NOT RUN` with the reason. Stop only your two processes.
   - Expected: the command prints 11.
   - Verify: grep -c -F "| UI-" specs/003-thinking-answer-bubbles/validation.md
-- [ ] T081 Check failures and the rate limit (quickstart section 5) and record them in specs/003-thinking-answer-bubbles/validation.md
+- [ ] T081 Check failures and the rate limit (quickstart section 5) and record them in specs/003-thinking-answer-bubbles/validation.md SKIPPED (port busy: 8082, 2026-11-28; no live check run)
   - Start with `SUPPORT_REPLY_DEADLINE=8s` before `java -jar`. `curl` one question: expect `event:thinking` then `event:error` with `TIMEOUT`. Restart with `18s` and record what happens.
   - Rate limit without model calls: wait one minute, send 21 requests with body `{"conversationId":"x","message":""}`; the first 20 return 400 and the 21st returns 429 with `RATE_LIMITED` and `Retry-After`.
   - Write a line starting `Failures:`. UI banner checks need a browser; otherwise note that component tests cover them. Stop your process.
   - Expected: PASS.
   - Verify: grep -F "Failures:" specs/003-thinking-answer-bubbles/validation.md
-- [ ] T082 Check thinking off and the mode setting (quickstart section 6) and record them in specs/003-thinking-answer-bubbles/validation.md
+- [ ] T082 Check thinking off and the mode setting (quickstart section 6) and record them in specs/003-thinking-answer-bubbles/validation.md SKIPPED (port busy: 8082, 2026-11-28; only the mode=tags startup check run, PASS)
   - Start with `SUPPORT_REPLY_THINKING_ENABLED=false`. The `curl` output has no `event:thinking` line and the answer does not start with reasoning text. Send a follow-up with the same id, then `DELETE` it (expect 204). Note the wait before the first token. Stop your process.
   - If mode=native: start with `SUPPORT_REPLY_THINKING_MODE=tags`; startup must fail and the log must contain `not implemented`.
   - Write a line starting `Thinking off:`.
   - Expected: PASS.
   - Verify: grep -F "Thinking off:" specs/003-thinking-answer-bubbles/validation.md
-- [ ] T083 Prove no feature 001 test was removed or skipped (SC-003) and note it in specs/003-thinking-answer-bubbles/validation.md
+- [X] T083 Prove no feature 001 test was removed or skipped (SC-003) and note it in specs/003-thinking-answer-bubbles/validation.md
   - `e053949` is the commit before implementation. Any output from the command is a failure: restore the removed or skipped test.
   - Also read `git diff e053949 -- backend/src/test frontend/tests` and confirm no existing assertion on visible or memory behaviour was weakened.
   - Expected: PASS (no output, exit code 0).
   - Verify: ! grep -rnE "@Disabled|(it|describe|test)[.](skip|only|todo)" backend/src/test frontend/tests && ! git diff e053949 -- backend/src/test frontend/tests | grep -E "^-[[:space:]]+(@Test|it[(]|test[(])"
-- [ ] T084 Run the full test suites, build, and secret scan and record the totals in specs/003-thinking-answer-bubbles/validation.md
+- [X] T084 Run the full test suites, build, and secret scan and record the totals in specs/003-thinking-answer-bubbles/validation.md
   - Record backend and frontend test counts and any unchecked or skipped tasks with reasons.
   - Expected: PASS, the secret scan prints `OK`.
   - Verify: cd backend && mvn -q -B test && cd ../frontend && npm test && npm run build && npm run verify:no-secrets

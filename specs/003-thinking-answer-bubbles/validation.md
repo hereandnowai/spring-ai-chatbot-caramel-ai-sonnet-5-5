@@ -149,3 +149,130 @@ The target is unchanged. This is the known risk in research R-12.
 - `backend/target/run.log` held no API key and no `ERROR` line. The process was stopped.
 
 **T079 result: done (SC-001 not met).**
+
+## T080: manual UI checks (quickstart section 4)
+
+**SKIPPED (port busy).** Ports 8082 and 5173 were both in use, and were still in use after a
+10-minute wait (2026-11-28, 07:21:58 to 07:32:02). No check was run and no app was started.
+
+- Owners: PID 7237 (`java -jar target/support-chat-0.1.0-SNAPSHOT.jar`, port 8082) and PID 7354
+  (`vite --port 5173 --strictPort`, port 5173). Both have parent PID 1, a working directory inside
+  this project, and a start time of 03:54. Their PIDs match `backend/target/run.pid` and `vite.pid`,
+  so an earlier Phase 7 attempt appears to have left them running. This session did not start them,
+  so it did not stop them or send them requests.
+- No browser tool or screen reader was available to this session either.
+
+The last column of each note names related automated tests (jsdom, no real browser). They do not
+replace the manual check.
+
+| Check | Result | Note |
+|---|---|---|
+| UI-1 | NOT RUN | SKIPPED (port busy). Related: `ThinkingBubble`, `MessageBubble.thinking`, and `useChat.thinking` tests cover bubble order, labels, collapse, and no empty answer bubble |
+| UI-2 | NOT RUN | SKIPPED (port busy). Related: `ThinkingBubble` test covers click, Enter, Space, and `aria-expanded`; tab order in a browser is not covered |
+| UI-3 | NOT RUN | SKIPPED (port busy). Related: `ThinkingBubble` test "stays closed when the user closed it" |
+| UI-4 | NOT RUN | SKIPPED (port busy). Related: auto-scroll is tested with simulated sizes; the height cap (CSS) and arrow-key scrolling are not covered |
+| UI-5 | NOT RUN | SKIPPED (port busy). Related: `ChatServiceThinkingTest` follow-up prompt, `MessageBubble.thinking` per-reply thinking, T076 live multi-turn eval |
+| UI-6 | NOT RUN | SKIPPED (port busy). Related: `MarkdownContent` tests cover tables, code blocks, and exact copied text; a real clipboard paste is not covered |
+| UI-7 | NOT RUN | SKIPPED (port busy). Related: `MarkdownContent` test checks `target` and `rel`; a real click is not covered |
+| UI-8 | NOT RUN | SKIPPED (port busy). Related: `MessageBubble.thinking` test "shows a customer message exactly as typed" |
+| UI-9 | NOT RUN | SKIPPED (port busy). Related: `useChat.thinking` "New chat" tests |
+| UI-10 | NOT RUN | SKIPPED (port busy; no screen reader). Only the `aria-live="off"` attribute is tested |
+| UI-11 | NOT RUN | SKIPPED (port busy). Not covered by tests: they check the table wrapper, not layout in a narrow window |
+
+**T080 result: NOT DONE.** The task stays unchecked.
+
+## T081: failures and rate limit (quickstart section 5)
+
+Failures: SKIPPED (port busy). Port 8082 was still held by PID 7237 after the 10-minute wait
+described under T080, so nothing was started and no request was sent.
+
+| Live check | Result |
+|---|---|
+| `SUPPORT_REPLY_DEADLINE=8s`: `thinking` then `error` with `TIMEOUT` | NOT RUN |
+| `SUPPORT_REPLY_DEADLINE=18s`: what happens | NOT RUN |
+| 21 empty-message requests: 20 x 400, then 429 with `RATE_LIMITED` and `Retry-After` | NOT RUN |
+| UI banner, "Stopped" bubble, and Retry in a browser | NOT RUN |
+
+Related automated tests (run under T084), which do not replace the live checks:
+
+- Timeout during thinking: `ChatServiceThinkingTest.aTimeoutDuringThinkingEndsInATimeout`, with a
+  mocked model and short limits.
+- Rate limit: `RateLimitFilterTest.allowsTwentyMessagesPerMinuteAndRejectsTheTwentyFirst` covers 429,
+  `Retry-After`, and `RATE_LIMITED` at filter level. It does not cover the 400 replies for an empty
+  message through the running server.
+- UI: `MessageBubble.thinking`, `useChat.thinking`, `useChat.errors`, and `ErrorBanner` tests cover
+  the "Stopped" label, the banner, and Retry.
+
+**T081 result: NOT DONE.** The task stays unchecked.
+
+## T082: thinking off and the mode setting (quickstart section 6)
+
+Thinking off: SKIPPED (port busy). Port 8082 was still held by PID 7237 after the 10-minute wait
+described under T080, so the thinking-off run was not made.
+
+| Check | Result |
+|---|---|
+| `SUPPORT_REPLY_THINKING_ENABLED=false`: no `event:thinking`, no reasoning at the start of the answer | NOT RUN |
+| Follow-up with the same id, then `DELETE` returns 204 | NOT RUN |
+| Wait before the first token with thinking off | NOT RUN (not measured) |
+| `SUPPORT_REPLY_THINKING_MODE=tags` fails startup, log says `not implemented` | PASS |
+
+- **Mode check**: this one needs no port, because startup fails before the server listens. The jar
+  built at 03:47 (no main source file is newer) was run with `--server.port=0` as a precaution, with
+  its output in `backend/target/run-tags.log`. It exited with code 1, never logged
+  `Started SupportApplication`, and gave the cause `support.reply.thinking.mode=tags is not
+  implemented. Use native.` The log did not contain the API key.
+- Related automated tests for thinking off (run under T084), with a mocked model: the six
+  `withThinkingOff...` tests in `ChatServiceThinkingTest`. No live thinking-off reply through
+  `ChatService` has been checked in Phase 7.
+
+**T082 result: PARTLY DONE** (mode check only). The task stays unchecked.
+
+## T083: no feature 001 test removed or skipped (SC-003)
+
+Compared with `e053949`, the commit before implementation.
+
+- The task's Verify command: no output, exit code 0. There is no `@Disabled`, `.skip`, `.only`, or
+  `.todo`, and no removed `@Test`, `it(`, or `test(` line.
+- No test file was deleted or renamed. In every test file that existed at `e053949`, the number of
+  tests is the same or higher. No new conditional-skip annotation or call was added.
+- The diff of the existing test files was read. Changes are setup (memory advisor removed, classifier
+  argument, new settings component, `thinking.mode=native` in `StreamingFlushTest`), added tests,
+  and added assertions. In `ProviderSmokeIT` the same two assertions now read the non-thought parts.
+  In `GuardrailEvalIT` the thresholds are unchanged, the decline and context checks read the answer,
+  and the figure check now covers thinking too. No assertion on visible or memory behaviour was
+  weakened.
+
+**T083 result: PASS.**
+
+## T084: full suites, build, and secret scan (Phase 7 checkpoint)
+
+Run on 2026-11-28, 07:34:39 to 07:36:44, with the task's command chain (exit code 0). The live
+`*IT` classes are not part of the default suite; their results are under T075, T076, and T078.
+
+| Command | Result |
+|---|---|
+| `cd backend && mvn -q -B test` | PASS: 79 tests in 17 classes, 0 failed, 0 errors, 0 skipped |
+| `cd frontend && npm test` | PASS: 111 tests in 10 files, 0 failed, 0 skipped |
+| `npm run build` | PASS |
+| `npm run verify:no-secrets` | `verify-no-secrets: OK` |
+
+Unchecked tasks:
+
+| Task | Reason |
+|---|---|
+| T018 to T022 | SKIPPED (mode=native): the tag fallback is not built |
+| T080 | SKIPPED (port busy): no manual UI check was run |
+| T081 | SKIPPED (port busy): no live failure or rate-limit check was run |
+| T082 | SKIPPED (port busy): only the `mode=tags` startup check was run (PASS) |
+
+## Open items
+
+- Run T080 to T082 once ports 8082 and 5173 are free (see the owners under T080).
+- SC-001 is not met (T079).
+- A maintainer should decide whether thinking that quotes the system prompt word for word is
+  acceptable (T075, T076).
+- A maintainer should decide whether to tighten the prompt against unsupported product details
+  (T076).
+
+**T084 result: PASS.**
